@@ -1,36 +1,56 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# AmanJajan — Pengelola Uang Jajan Aman (Safe-to-Spend PWA)
 
-## Getting Started
+Aplikasi manajemen keuangan pribadi berbasis **Saldo Berjalan Bebas** (*rolling balance*) yang mengunci uang kebutuhan wajib terlebih dahulu agar Anda selalu tahu persis berapa **sisa uang aman untuk jajan**.
 
-First, run the development server:
+---
+
+## 1. Menjalankan Secara Lokal
 
 ```bash
+npm install
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Buka `http://localhost:3000` di browser. Anda langsung bisa klik **"Coba Mode Demo"** tanpa perlu konfigurasi Firebase terlebih dahulu.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+---
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## 2. Mengaktifkan Cloud Multi-User dengan Firebase (Gratis)
 
-## Learn More
+Agar Anda dan teman Anda bisa login dengan **Google** atau **Email/Password** dan datanya tersimpan aman di cloud:
 
-To learn more about Next.js, take a look at the following resources:
+1. Buka [console.firebase.google.com](https://console.firebase.google.com) → klik **Create a project** (ikuti langkahnya hingga selesai; Google Analytics opsional boleh dimatikan).
+2. **Aktifkan Login (Authentication):**
+   - Di menu kiri, pilih **Build → Authentication → Get started**.
+   - Pada tab **Sign-in method**, aktifkan:
+     - **Google** → klik *Enable*, pilih email support Anda → **Save**.
+     - **Email/Password** → klik *Enable* (cukup yang pertama) → **Save**.
+3. **Buat Database (Cloud Firestore):**
+   - Di menu kiri, pilih **Build → Firestore Database → Create database**.
+   - Pilih lokasi terdekat (misal `asia-southeast2` Jakarta atau `asia-southeast1` Singapore).
+   - Pilih **Start in production mode** → **Create**.
+   - Buka tab **Rules**, ganti seluruh isinya dengan isi file `firestore.rules`, lalu klik **Publish**.
+4. **Ambil Config Web App:**
+   - Klik ikon gerigi ⚙️ di sebelah *Project Overview* → **Project settings**.
+   - Di bagian *Your apps*, klik ikon Web `</>` → beri nama `AmanJajan` → **Register app**.
+   - Salin 6 nilai dari `firebaseConfig` ke `.env.local` (untuk lokal) dan ke Vercel Environment Variables:
+     - `NEXT_PUBLIC_FIREBASE_API_KEY`
+     - `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN`
+     - `NEXT_PUBLIC_FIREBASE_PROJECT_ID`
+     - `NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET`
+     - `NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID`
+     - `NEXT_PUBLIC_FIREBASE_APP_ID`
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+---
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## 3. Deploy ke Vercel & Install di HP
 
-## Deploy on Vercel
+1. Push folder proyek ini ke repository **GitHub** Anda.
+2. Buka [vercel.com](https://vercel.com), pilih **Add New Project → Import** repo GitHub tersebut.
+3. Masukkan ke-6 variabel `NEXT_PUBLIC_FIREBASE_*` di **Environment Variables**, lalu klik **Deploy**.
+4. **Penting untuk Login Google di Vercel:**
+   - Setelah Vercel selesai deploy dan memberi link (misal `amanjajan-xyz.vercel.app`), masuk ke **Firebase Console → Authentication → Settings → Authorized domains** → klik **Add domain** → masukkan domain Vercel Anda (`amanjajan-xyz.vercel.app`).
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+### Cara Pasang di HP:
+- **Android (Chrome):** Buka link Vercel → tap banner **Install app** atau menu `⋮` → **Tambahkan ke layar utama / Install app**.
+- **iPhone (Safari):** Buka link Vercel di **Safari** → tap tombol **Share** → **Add to Home Screen** → **Add**.
