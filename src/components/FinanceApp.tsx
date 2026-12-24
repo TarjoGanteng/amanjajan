@@ -7,8 +7,7 @@ import {
   collection,
   deleteDoc,
   doc,
-  getDoc,
-  getDocs,
+  onSnapshot,
   orderBy,
   query,
   setDoc,
@@ -21,6 +20,7 @@ import {
   History,
   ListChecks,
   LogOut,
+  MessageCircle,
   Minus,
   PieChart,
   Plus,
@@ -36,7 +36,9 @@ import {
 } from "@/components/InstallGuideModal";
 import { ObligationsTab } from "@/components/ObligationsTab";
 import { SafeToSpendCard } from "@/components/SafeToSpendCard";
+import { SmartAiInput } from "@/components/SmartAiInput";
 import { SummaryTab } from "@/components/SummaryTab";
+import { ChatBotModal } from "@/components/ChatBotModal";
 import {
   loadDemoState,
   resetDemoState,
@@ -48,6 +50,8 @@ import {
   isFirebaseConfigured,
 } from "@/lib/firebase";
 import { computeFinanceSummary } from "@/lib/format";
+import type { ParsedFinanceItem } from "@/lib/gemini-parser";
+import { formatWhatsAppDisplay } from "@/lib/phone";
 import type { Obligation, Transaction } from "@/types/finance";
 
 type ActiveTab = "obligations" | "activity" | "summary";
@@ -67,6 +71,9 @@ export function FinanceApp() {
   const [activeTab, setActiveTab] = useState<ActiveTab>("obligations");
   const [sheet, setSheet] = useState<SheetKind | null>(null);
   const [installGuideOpen, setInstallGuideOpen] = useState(false);
+  const [chatBotModalOpen, setChatBotModalOpen] = useState(false);
+  const [linkedWaPhone, setLinkedWaPhone] = useState<string | null>(null);
+  const [linkedTelegramLabel, setLinkedTelegramLabel] = useState<string | null>(null);
   const [deferredPrompt, setDeferredPrompt] =
     useState<BeforeInstallPromptEvent | null>(null);
   const [referenceDate, setReferenceDate] = useState<Date | null>(null);
@@ -124,30 +131,34 @@ export function FinanceApp() {
     return () => unsubscribe();
   }, []);
 
-  // Load user data from Firestore when signed in
+  // Subscribe to real-time Firestore updates when signed in (so WhatsApp entries appear live)
   useEffect(() => {
     if (!user) return;
     const db = getFirestoreDb();
     if (!db) return;
 
-    let cancelled = false;
-    Promise.resolve().then(async () => {
-      if (cancelled) return;
-      setLoadingData(true);
-      try {
-        const txCol = collection(db, "users", user.uid, "transactions");
-        const obCol = collection(db, "users", user.uid, "obligations");
-        const prefRef = doc(db, "users", user.uid, "settings", "preferences");
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active) setLoadingData(true);
+    });
 
-        const [txSnap, obSnap, prefSnap] = await Promise.all([
-          getDocs(query(txCol, orderBy("created_at", "desc"))),
-          getDocs(query(obCol, orderBy("created_at", "desc"))),
-          getDoc(prefRef),
-        ]);
+    const txCol = collection(db, "users", user.uid, "transactions");
+    const obCol = collection(db, "users", user.uid, "obligations");
+    const prefRef = doc(db, "users", user.uid, "settings", "preferences");
 
-        if (cancelled) return;
+    let txReady = false;
+    let obReady = false;
+    const checkDone = () => {
+      if (active && txReady && obReady) {
+        setLoadingData(false);
+      }
+    };
 
-        const loadedTx: Transaction[] = txSnap.docs.map((d) => {
+    const unsubTx = onSnapshot(
+      query(txCol, orderBy("created_at", "desc")),
+      (snap) => {
+        if (!active) return;
+        const loadedTx: Transaction[] = snap.docs.map((d) => {
           const data = d.data();
           return {
             id: d.id,
@@ -160,8 +171,23 @@ export function FinanceApp() {
             created_at: String(data.created_at ?? new Date().toISOString()),
           };
         });
+        setTransactions(loadedTx);
+        txReady = true;
+        checkDone();
+      },
+      (err) => {
+        if (active) {
+          showToast(err.message || "Gagal memuat transaksi.");
+          setLoadingData(false);
+        }
+      }
+    );
 
-        const loadedOb: Obligation[] = obSnap.docs
+    const unsubOb = onSnapshot(
+      query(obCol, orderBy("created_at", "desc")),
+      (snap) => {
+        if (!active) return;
+        const loadedOb: Obligation[] = snap.docs
           .map((d) => {
             const data = d.data();
             return {
@@ -177,29 +203,41 @@ export function FinanceApp() {
             };
           })
           .sort((a, b) => Number(a.is_paid) - Number(b.is_paid));
-
-        const prefData = prefSnap.exists() ? prefSnap.data() : null;
-
-        setTransactions(loadedTx);
         setObligations(loadedOb);
-        setTargetDays(Number(prefData?.target_days ?? 30));
-      } catch (err) {
-        if (!cancelled) {
-          showToast(
-            err instanceof Error
-              ? err.message
-              : "Gagal memuat data dari Firebase."
-          );
-        }
-      } finally {
-        if (!cancelled) {
+        obReady = true;
+        checkDone();
+      },
+      (err) => {
+        if (active) {
+          showToast(err.message || "Gagal memuat kebutuhan wajib.");
           setLoadingData(false);
         }
       }
+    );
+
+    const unsubPref = onSnapshot(prefRef, (snap) => {
+      if (!active) return;
+      const prefData = snap.exists() ? snap.data() : null;
+      setTargetDays(Number(prefData?.target_days ?? 30));
+      const waRaw =
+        typeof prefData?.whatsappPhone === "string" && prefData.whatsappPhone
+          ? prefData.whatsappPhone
+          : null;
+      setLinkedWaPhone(waRaw ? formatWhatsAppDisplay(waRaw) : null);
+      const tgLabel =
+        typeof prefData?.telegramLabel === "string" && prefData.telegramLabel
+          ? prefData.telegramLabel
+          : typeof prefData?.telegramChatId === "string" && prefData.telegramChatId
+            ? `Chat ${prefData.telegramChatId}`
+            : null;
+      setLinkedTelegramLabel(tgLabel);
     });
 
     return () => {
-      cancelled = true;
+      active = false;
+      unsubTx();
+      unsubOb();
+      unsubPref();
     };
   }, [user, showToast]);
 
@@ -291,6 +329,107 @@ export function FinanceApp() {
     };
     setTransactions((prev) => [created, ...prev]);
     showToast("Jajan dicatat!");
+  }
+
+  async function handleExecuteAiItems(items: ParsedFinanceItem[]): Promise<{
+    nextTransactions: Transaction[];
+    nextObligations: Obligation[];
+  }> {
+    const nowIso = new Date().toISOString();
+    const addedTx: Transaction[] = [];
+    const addedOb: Obligation[] = [];
+
+    if (isDemoMode) {
+      for (const item of items) {
+        if (item.action === "obligation") {
+          addedOb.push({
+            id: crypto.randomUUID(),
+            user_id: "demo-user",
+            title: item.title,
+            amount: item.amount,
+            category: item.category,
+            is_paid: false,
+            is_recurring: item.is_recurring,
+            paid_at: null,
+            created_at: nowIso,
+          });
+        } else {
+          addedTx.push({
+            id: crypto.randomUUID(),
+            user_id: "demo-user",
+            type: item.action,
+            amount: item.amount,
+            title: item.title,
+            category: item.category,
+            obligation_id: null,
+            created_at: nowIso,
+          });
+        }
+      }
+      const nextTransactions = [...addedTx, ...transactions];
+      const nextObligations = [...addedOb, ...obligations];
+      syncDemo(nextTransactions, nextObligations);
+      return { nextTransactions, nextObligations };
+    }
+
+    const db = getFirestoreDb();
+    if (!db || !user) {
+      return { nextTransactions: transactions, nextObligations: obligations };
+    }
+
+    const batch = writeBatch(db);
+    for (const item of items) {
+      if (item.action === "obligation") {
+        const obRef = doc(collection(db, "users", user.uid, "obligations"));
+        batch.set(obRef, {
+          title: item.title,
+          amount: item.amount,
+          category: item.category,
+          is_paid: false,
+          is_recurring: item.is_recurring,
+          paid_at: null,
+          created_at: nowIso,
+        });
+        addedOb.push({
+          id: obRef.id,
+          user_id: user.uid,
+          title: item.title,
+          amount: item.amount,
+          category: item.category,
+          is_paid: false,
+          is_recurring: item.is_recurring,
+          paid_at: null,
+          created_at: nowIso,
+        });
+      } else {
+        const txRef = doc(collection(db, "users", user.uid, "transactions"));
+        batch.set(txRef, {
+          type: item.action,
+          amount: item.amount,
+          title: item.title,
+          category: item.category,
+          obligation_id: null,
+          created_at: nowIso,
+        });
+        addedTx.push({
+          id: txRef.id,
+          user_id: user.uid,
+          type: item.action,
+          amount: item.amount,
+          title: item.title,
+          category: item.category,
+          obligation_id: null,
+          created_at: nowIso,
+        });
+      }
+    }
+
+    await batch.commit();
+    const nextTransactions = [...addedTx, ...transactions];
+    const nextObligations = [...addedOb, ...obligations];
+    setTransactions(nextTransactions);
+    setObligations(nextObligations);
+    return { nextTransactions, nextObligations };
   }
 
   async function handleAddIncome(payload: {
@@ -809,6 +948,18 @@ export function FinanceApp() {
           <div className="flex items-center gap-1.5">
             <button
               type="button"
+              onClick={() => setChatBotModalOpen(true)}
+              aria-label="Hubungkan Chat Bot"
+              className="relative inline-flex items-center gap-1 rounded-xl bg-emerald-50 px-2.5 py-2 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-200 hover:bg-emerald-100"
+            >
+              <MessageCircle className="h-3.5 w-3.5" />
+              <span>Bot</span>
+              {(linkedTelegramLabel || linkedWaPhone) && (
+                <span className="h-2 w-2 rounded-full bg-emerald-500" />
+              )}
+            </button>
+            <button
+              type="button"
               onClick={() => setInstallGuideOpen(true)}
               aria-label="Pasang di HP"
               className="inline-flex items-center gap-1 rounded-xl bg-slate-100 px-2.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-200"
@@ -835,6 +986,14 @@ export function FinanceApp() {
           targetDays={targetDays}
           unpaidCount={unpaidCount}
           onEditTargetDays={() => setSheet({ type: "target_days" })}
+        />
+
+        <SmartAiInput
+          transactions={transactions}
+          obligations={obligations}
+          targetDays={targetDays}
+          referenceDate={referenceDate}
+          onExecuteItems={handleExecuteAiItems}
         />
 
         {/* Navigation Tabs */}
@@ -968,6 +1127,17 @@ export function FinanceApp() {
         onClose={() => setInstallGuideOpen(false)}
         deferredPrompt={deferredPrompt}
         onTriggerInstall={handleTriggerInstall}
+      />
+
+      <ChatBotModal
+        open={chatBotModalOpen}
+        isDemoMode={isDemoMode}
+        linkedWaPhone={linkedWaPhone}
+        linkedTelegramLabel={linkedTelegramLabel}
+        getIdToken={async () => (user ? user.getIdToken() : null)}
+        onWaChange={(phone) => setLinkedWaPhone(phone)}
+        onTelegramChange={(label) => setLinkedTelegramLabel(label)}
+        onClose={() => setChatBotModalOpen(false)}
       />
     </div>
   );

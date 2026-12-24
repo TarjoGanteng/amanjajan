@@ -54,3 +54,34 @@ Agar Anda dan teman Anda bisa login dengan **Google** atau **Email/Password** da
 ### Cara Pasang di HP:
 - **Android (Chrome):** Buka link Vercel → tap banner **Install app** atau menu `⋮` → **Tambahkan ke layar utama / Install app**.
 - **iPhone (Safari):** Buka link Vercel di **Safari** → tap tombol **Share** → **Add to Home Screen** → **Add**.
+
+---
+
+## 4. Fitur AI Gemini & Bot WhatsApp (Opsi A — Meta Cloud API Resmi)
+
+1. Tambahkan variabel server-side berikut di Vercel **Environment Variables**:
+   - `GEMINI_API_KEY`
+   - `FIREBASE_ADMIN_CLIENT_EMAIL`
+   - `FIREBASE_ADMIN_PRIVATE_KEY`
+   - `WHATSAPP_VERIFY_TOKEN` (contoh: `amanjajan_wa_verify_2026`)
+   - `WHATSAPP_ACCESS_TOKEN` (dari Meta Developers → WhatsApp → API Setup)
+   - `WHATSAPP_PHONE_NUMBER_ID` (dari Meta Developers → WhatsApp → API Setup)
+2. Di **Meta Developers** (`developers.facebook.com`):
+   - Buat App → pilih tipe **Other / Business** → tambahkan produk **WhatsApp**.
+   - Di menu **WhatsApp → Configuration → Webhook → Edit**:
+     - **Callback URL:** `https://<DOMAIN-VERCEL-ANDA>/api/whatsapp`
+     - **Verify token:** sama persis dengan `WHATSAPP_VERIFY_TOKEN`.
+     - Klik **Verify and save**, lalu klik **Manage** pada Webhook fields dan aktifkan **messages** (`Subscribe`).
+3. Di aplikasi web **AmanJajan**:
+   - Login dengan akun Google/Email Anda → tap tombol **WA** di pojok kanan atas → masukkan nomor WhatsApp Anda.
+   - Kirim pesan WA ke nomor bot/test Meta, misal `makan 20 ribu` atau `cek sisa`.
+
+---
+
+## 5. Fitur Bot Telegram (Paling Mudah & 100% Gratis)
+
+1. Buka Telegram, cari **`@BotFather`**, lalu kirim `/newbot` dan ikuti instruksi sampai mendapat **Bot Token**.
+2. Tambahkan ke `.env.local` (untuk lokal) dan **Vercel Environment Variables**:
+   - `TELEGRAM_BOT_TOKEN` *(token dari @BotFather)*
+   - `TELEGRAM_WEBHOOK_SECRET` *(opsional, contoh: `amanjajan_tg_secret_2026`)*
+3. Setelah deploy ke Vercel, buka web **AmanJajan** → login → tap tombol **Bot** di pojok kanan atas → pilih **Telegram** → klik **"Buat Link Hubungkan Telegram"** → klik link yang muncul dan tekan **Start** di Telegram (webhook otomatis terdaftar oleh server).

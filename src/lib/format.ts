@@ -26,8 +26,21 @@ export function parseRupiahInput(value: string): number {
   return digits ? Number(digits) : 0;
 }
 
-export function isSameLocalDay(isoDate: string, reference = new Date()): boolean {
+export function isSameLocalDay(
+  isoDate: string,
+  reference = new Date(),
+  timeZone?: string
+): boolean {
   const date = new Date(isoDate);
+  if (timeZone) {
+    const fmt = new Intl.DateTimeFormat("en-CA", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    });
+    return fmt.format(date) === fmt.format(reference);
+  }
   return (
     date.getFullYear() === reference.getFullYear() &&
     date.getMonth() === reference.getMonth() &&
@@ -65,7 +78,8 @@ export function computeFinanceSummary(
   transactions: Transaction[],
   obligations: Obligation[],
   targetDays: number,
-  referenceDate: Date | null = null
+  referenceDate: Date | null = null,
+  timeZone?: string
 ): FinanceSummary {
   let totalIncome = 0;
   let totalJajan = 0;
@@ -77,7 +91,7 @@ export function computeFinanceSummary(
       totalIncome += tx.amount;
     } else if (tx.type === "jajan") {
       totalJajan += tx.amount;
-      if (referenceDate && isSameLocalDay(tx.created_at, referenceDate)) {
+      if (referenceDate && isSameLocalDay(tx.created_at, referenceDate, timeZone)) {
         todayJajan += tx.amount;
       }
     } else if (tx.type === "bill_payment") {

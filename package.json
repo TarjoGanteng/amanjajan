@@ -9,7 +9,9 @@
     "lint": "eslint"
   },
   "dependencies": {
+    "@google/genai": "^3.12.0",
     "firebase": "^13.4.0",
+    "firebase-admin": "^14.7.0",
     "lucide-react": "^1.89.0",
     "next": "16.5.1",
     "react": "19.3.1",
