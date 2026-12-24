@@ -70,15 +70,17 @@ export function ChatBotModal({
         },
       });
 
-      const data = (await res.json()) as {
+      const data = (await res.json().catch(() => null)) as {
         connectUrl?: string;
         botUsername?: string;
         webhookSynced?: boolean;
         error?: string;
-      };
+      } | null;
 
-      if (!res.ok || !data.connectUrl) {
-        throw new Error(data.error || "Gagal membuat link Telegram.");
+      if (!res.ok || !data?.connectUrl) {
+        throw new Error(
+          data?.error || `Gagal membuat link Telegram (HTTP ${res.status}).`
+        );
       }
 
       setTgConnectUrl(data.connectUrl);
@@ -151,13 +153,15 @@ export function ChatBotModal({
         body: JSON.stringify({ phone: phoneInput }),
       });
 
-      const data = (await res.json()) as {
+      const data = (await res.json().catch(() => null)) as {
         displayPhone?: string;
         error?: string;
-      };
+      } | null;
 
-      if (!res.ok) {
-        throw new Error(data.error || "Gagal menyimpan nomor WhatsApp.");
+      if (!res.ok || !data) {
+        throw new Error(
+          data?.error || `Gagal menyimpan nomor WhatsApp (HTTP ${res.status}).`
+        );
       }
 
       onWaChange(data.displayPhone ?? null);
