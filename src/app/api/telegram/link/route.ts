@@ -1,6 +1,11 @@
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
-import { getAdminAuth, getAdminDb } from "@/lib/firebase-admin";
+import {
+  fsDeleteDoc,
+  fsGetDoc,
+  fsSetDoc,
+  verifyFirebaseIdToken,
+} from "@/lib/firebase-admin";
 import {
   getTelegramBotInfo,
   getTelegramWebhookInfo,
@@ -18,7 +23,7 @@ async function authenticateRequest(request: Request) {
     throw new Error("UNAUTHORIZED");
   }
 
-  return getAdminAuth().verifyIdToken(token);
+  return verifyFirebaseIdToken(token);
 }
 
 function getPublicWebhookUrl(request: Request): string | null {
@@ -37,17 +42,13 @@ function getPublicWebhookUrl(request: Request): string | null {
 export async function GET(request: Request) {
   try {
     const decoded = await authenticateRequest(request);
-    const db = getAdminDb();
+    const prefData = await fsGetDoc(`users/${decoded.uid}/settings/preferences`);
 
-    const prefSnap = await db
-      .doc(`users/${decoded.uid}/settings/preferences`)
-      .get();
-
-    const chatId = prefSnap.exists
-      ? (prefSnap.data()?.telegramChatId as string | undefined) ?? null
+    const chatId = prefData?.telegramChatId
+      ? String(prefData.telegramChatId)
       : null;
-    const label = prefSnap.exists
-      ? (prefSnap.data()?.telegramLabel as string | undefined) ?? null
+    const label = prefData?.telegramLabel
+      ? String(prefData.telegramLabel)
       : null;
 
     const configured = isTelegramConfigured();
@@ -63,7 +64,7 @@ export async function GET(request: Request) {
         botUsername = bot.username;
         webhookActive = Boolean(wh.url);
       } catch {
-        // Ignore transient Telegram lookup errors on status check
+        // Ignore transient Telegram lookup errors
       }
     }
 
@@ -116,8 +117,7 @@ export async function POST(request: Request) {
     const now = Date.now();
     const expiresAt = new Date(now + 15 * 60 * 1000).toISOString();
 
-    const db = getAdminDb();
-    await db.doc(`telegram_link_tokens/${code}`).set({
+    await fsSetDoc(`telegram_link_tokens/${code}`, {
       userId: decoded.uid,
       email: decoded.email ?? null,
       createdAt: new Date(now).toISOString(),
@@ -143,27 +143,24 @@ export async function POST(request: Request) {
 export async function DELETE(request: Request) {
   try {
     const decoded = await authenticateRequest(request);
-    const db = getAdminDb();
-    const prefRef = db.doc(`users/${decoded.uid}/settings/preferences`);
-    const prefSnap = await prefRef.get();
-    const previousChatId = prefSnap.exists
-      ? (prefSnap.data()?.telegramChatId as string | undefined)
-      : undefined;
+    const prefPath = `users/${decoded.uid}/settings/preferences`;
+    const prefData = await fsGetDoc(prefPath);
+    const previousChatId = prefData?.telegramChatId
+      ? String(prefData.telegramChatId)
+      : null;
 
-    const batch = db.batch();
-    if (previousChatId) {
-      batch.delete(db.doc(`telegram_links/${previousChatId}`));
-    }
-    batch.set(
-      prefRef,
-      {
-        telegramChatId: null,
-        telegramLabel: null,
-        updated_at: new Date().toISOString(),
-      },
-      { merge: true }
-    );
-    await batch.commit();
+    await Promise.all([
+      previousChatId ? fsDeleteDoc(`telegram_links/${previousChatId}`) : Promise.resolve(),
+      fsSetDoc(
+        prefPath,
+        {
+          telegramChatId: null,
+          telegramLabel: null,
+          updated_at: new Date().toISOString(),
+        },
+        true
+      ),
+    ]);
 
     return NextResponse.json({ telegramChatId: null, telegramLabel: null });
   } catch (err) {

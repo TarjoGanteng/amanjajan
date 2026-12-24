@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
-import { getAdminDb } from "@/lib/firebase-admin";
+import { fsGetDoc, fsSetDoc } from "@/lib/firebase-admin";
 import { processNaturalFinanceCommandForUser } from "@/lib/server-finance";
 
 interface MetaWebhookMessage {
@@ -121,8 +121,6 @@ export async function POST(request: Request) {
     return NextResponse.json({ received: true });
   }
 
-  const db = getAdminDb();
-
   for (const msg of incomingMessages) {
     const from = msg.from?.replace(/\D/g, "") ?? "";
     const messageId = msg.id?.trim();
@@ -130,12 +128,12 @@ export async function POST(request: Request) {
 
     try {
       if (messageId) {
-        const dedupRef = db.doc(`processed_wa_messages/${messageId}`);
-        const dedupSnap = await dedupRef.get();
-        if (dedupSnap.exists) {
+        const dedupPath = `processed_wa_messages/${messageId}`;
+        const existing = await fsGetDoc(dedupPath);
+        if (existing) {
           continue;
         }
-        await dedupRef.set({
+        await fsSetDoc(dedupPath, {
           from,
           processedAt: new Date().toISOString(),
         });
@@ -149,8 +147,8 @@ export async function POST(request: Request) {
         continue;
       }
 
-      const linkSnap = await db.doc(`whatsapp_links/${from}`).get();
-      if (!linkSnap.exists || !linkSnap.data()?.userId) {
+      const linkData = await fsGetDoc(`whatsapp_links/${from}`);
+      if (!linkData?.userId) {
         await sendWhatsAppReply(
           from,
           "Nomor WhatsApp Anda belum terhubung ke akun AmanJajan.\n\nBuka aplikasi web AmanJajan → tap tombol *Bot* di pojok kanan atas → pilih tab WhatsApp dan masukkan nomor Anda."
@@ -158,7 +156,7 @@ export async function POST(request: Request) {
         continue;
       }
 
-      const userId = String(linkSnap.data()?.userId);
+      const userId = String(linkData.userId);
       const reply = await processNaturalFinanceCommandForUser(
         userId,
         msg.text.body

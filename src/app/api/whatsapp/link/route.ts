@@ -1,5 +1,10 @@
 import { NextResponse } from "next/server";
-import { getAdminAuth, getAdminDb } from "@/lib/firebase-admin";
+import {
+  fsDeleteDoc,
+  fsGetDoc,
+  fsSetDoc,
+  verifyFirebaseIdToken,
+} from "@/lib/firebase-admin";
 import { formatWhatsAppDisplay, normalizeWhatsAppPhone } from "@/lib/phone";
 
 async function authenticateRequest(request: Request) {
@@ -12,20 +17,16 @@ async function authenticateRequest(request: Request) {
     throw new Error("UNAUTHORIZED");
   }
 
-  return getAdminAuth().verifyIdToken(token);
+  return verifyFirebaseIdToken(token);
 }
 
 export async function GET(request: Request) {
   try {
     const decoded = await authenticateRequest(request);
-    const db = getAdminDb();
+    const prefData = await fsGetDoc(`users/${decoded.uid}/settings/preferences`);
 
-    const prefSnap = await db
-      .doc(`users/${decoded.uid}/settings/preferences`)
-      .get();
-
-    const phone = prefSnap.exists
-      ? (prefSnap.data()?.whatsappPhone as string | undefined) ?? null
+    const phone = prefData?.whatsappPhone
+      ? String(prefData.whatsappPhone)
       : null;
 
     return NextResponse.json({
@@ -59,49 +60,40 @@ export async function POST(request: Request) {
       );
     }
 
-    const db = getAdminDb();
-    const linkRef = db.doc(`whatsapp_links/${normalized}`);
-    const existingLink = await linkRef.get();
-
-    if (
-      existingLink.exists &&
-      existingLink.data()?.userId &&
-      existingLink.data()?.userId !== decoded.uid
-    ) {
+    const existingLink = await fsGetDoc(`whatsapp_links/${normalized}`);
+    if (existingLink?.userId && existingLink.userId !== decoded.uid) {
       return NextResponse.json(
         { error: "Nomor WhatsApp ini sudah terhubung ke akun lain." },
         { status: 409 }
       );
     }
 
-    const prefRef = db.doc(`users/${decoded.uid}/settings/preferences`);
-    const prefSnap = await prefRef.get();
-    const previousPhone = prefSnap.exists
-      ? (prefSnap.data()?.whatsappPhone as string | undefined)
-      : undefined;
-
-    const batch = db.batch();
-    if (previousPhone && previousPhone !== normalized) {
-      batch.delete(db.doc(`whatsapp_links/${previousPhone}`));
-    }
+    const prefPath = `users/${decoded.uid}/settings/preferences`;
+    const prefData = await fsGetDoc(prefPath);
+    const previousPhone = prefData?.whatsappPhone
+      ? String(prefData.whatsappPhone)
+      : null;
 
     const nowIso = new Date().toISOString();
-    batch.set(linkRef, {
-      userId: decoded.uid,
-      email: decoded.email ?? null,
-      phone: normalized,
-      linkedAt: nowIso,
-    });
-    batch.set(
-      prefRef,
-      {
-        whatsappPhone: normalized,
-        updated_at: nowIso,
-      },
-      { merge: true }
-    );
-
-    await batch.commit();
+    await Promise.all([
+      previousPhone && previousPhone !== normalized
+        ? fsDeleteDoc(`whatsapp_links/${previousPhone}`)
+        : Promise.resolve(),
+      fsSetDoc(`whatsapp_links/${normalized}`, {
+        userId: decoded.uid,
+        email: decoded.email ?? null,
+        phone: normalized,
+        linkedAt: nowIso,
+      }),
+      fsSetDoc(
+        prefPath,
+        {
+          whatsappPhone: normalized,
+          updated_at: nowIso,
+        },
+        true
+      ),
+    ]);
 
     return NextResponse.json({
       whatsappPhone: normalized,
@@ -118,26 +110,25 @@ export async function POST(request: Request) {
 export async function DELETE(request: Request) {
   try {
     const decoded = await authenticateRequest(request);
-    const db = getAdminDb();
-    const prefRef = db.doc(`users/${decoded.uid}/settings/preferences`);
-    const prefSnap = await prefRef.get();
-    const previousPhone = prefSnap.exists
-      ? (prefSnap.data()?.whatsappPhone as string | undefined)
-      : undefined;
+    const prefPath = `users/${decoded.uid}/settings/preferences`;
+    const prefData = await fsGetDoc(prefPath);
+    const previousPhone = prefData?.whatsappPhone
+      ? String(prefData.whatsappPhone)
+      : null;
 
-    const batch = db.batch();
-    if (previousPhone) {
-      batch.delete(db.doc(`whatsapp_links/${previousPhone}`));
-    }
-    batch.set(
-      prefRef,
-      {
-        whatsappPhone: null,
-        updated_at: new Date().toISOString(),
-      },
-      { merge: true }
-    );
-    await batch.commit();
+    await Promise.all([
+      previousPhone
+        ? fsDeleteDoc(`whatsapp_links/${previousPhone}`)
+        : Promise.resolve(),
+      fsSetDoc(
+        prefPath,
+        {
+          whatsappPhone: null,
+          updated_at: new Date().toISOString(),
+        },
+        true
+      ),
+    ]);
 
     return NextResponse.json({ whatsappPhone: null, displayPhone: null });
   } catch (err) {
