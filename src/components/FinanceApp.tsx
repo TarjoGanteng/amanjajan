@@ -306,28 +306,14 @@ export function FinanceApp() {
 
     const db = getFirestoreDb();
     if (!db || !user) return;
-    const docRef = await addDoc(
-      collection(db, "users", user.uid, "transactions"),
-      {
-        type: "jajan",
-        amount: payload.amount,
-        title: payload.title,
-        category: payload.category,
-        obligation_id: null,
-        created_at: nowIso,
-      }
-    );
-    const created: Transaction = {
-      id: docRef.id,
-      user_id: user.uid,
+    await addDoc(collection(db, "users", user.uid, "transactions"), {
       type: "jajan",
       amount: payload.amount,
       title: payload.title,
       category: payload.category,
       obligation_id: null,
       created_at: nowIso,
-    };
-    setTransactions((prev) => [created, ...prev]);
+    });
     showToast("Jajan dicatat!");
   }
 
@@ -427,8 +413,6 @@ export function FinanceApp() {
     await batch.commit();
     const nextTransactions = [...addedTx, ...transactions];
     const nextObligations = [...addedOb, ...obligations];
-    setTransactions(nextTransactions);
-    setObligations(nextObligations);
     return { nextTransactions, nextObligations };
   }
 
@@ -456,28 +440,14 @@ export function FinanceApp() {
 
     const db = getFirestoreDb();
     if (!db || !user) return;
-    const docRef = await addDoc(
-      collection(db, "users", user.uid, "transactions"),
-      {
-        type: "income",
-        amount: payload.amount,
-        title: payload.title,
-        category: payload.category,
-        obligation_id: null,
-        created_at: nowIso,
-      }
-    );
-    const created: Transaction = {
-      id: docRef.id,
-      user_id: user.uid,
+    await addDoc(collection(db, "users", user.uid, "transactions"), {
       type: "income",
       amount: payload.amount,
       title: payload.title,
       category: payload.category,
       obligation_id: null,
       created_at: nowIso,
-    };
-    setTransactions((prev) => [created, ...prev]);
+    });
     showToast("Uang masuk ditambahkan!");
   }
 
@@ -532,36 +502,9 @@ export function FinanceApp() {
         category: payload.category,
         is_recurring: payload.is_recurring,
       });
-      setObligations((prev) =>
-        prev.map((ob) =>
-          ob.id === payload.id
-            ? {
-                ...ob,
-                title: payload.title,
-                amount: payload.amount,
-                category: payload.category,
-                is_recurring: payload.is_recurring,
-              }
-            : ob
-        )
-      );
       showToast("Kebutuhan diperbarui!");
     } else {
-      const docRef = await addDoc(
-        collection(db, "users", user.uid, "obligations"),
-        {
-          title: payload.title,
-          amount: payload.amount,
-          category: payload.category,
-          is_paid: false,
-          is_recurring: payload.is_recurring,
-          paid_at: null,
-          created_at: nowIso,
-        }
-      );
-      const created: Obligation = {
-        id: docRef.id,
-        user_id: user.uid,
+      await addDoc(collection(db, "users", user.uid, "obligations"), {
         title: payload.title,
         amount: payload.amount,
         category: payload.category,
@@ -569,8 +512,7 @@ export function FinanceApp() {
         is_recurring: payload.is_recurring,
         paid_at: null,
         created_at: nowIso,
-      };
-      setObligations((prev) => [created, ...prev]);
+      });
       showToast("Kebutuhan dikunci dari uang jajan!");
     }
   }
@@ -626,7 +568,6 @@ export function FinanceApp() {
         paid_at: nextPaid ? nowIso : null,
       });
 
-      let newBillTx: Transaction | null = null;
       if (nextPaid) {
         const txRef = doc(collection(db, "users", user.uid, "transactions"));
         batch.set(txRef, {
@@ -637,16 +578,6 @@ export function FinanceApp() {
           obligation_id: ob.id,
           created_at: nowIso,
         });
-        newBillTx = {
-          id: txRef.id,
-          user_id: user.uid,
-          type: "bill_payment",
-          amount: ob.amount,
-          title: `Bayar: ${ob.title}`,
-          category: ob.category,
-          obligation_id: ob.id,
-          created_at: nowIso,
-        };
       } else {
         const linked = transactions.filter(
           (tx) => tx.type === "bill_payment" && tx.obligation_id === ob.id
@@ -657,24 +588,6 @@ export function FinanceApp() {
       }
 
       await batch.commit();
-
-      if (newBillTx) {
-        setTransactions((prev) => [newBillTx, ...prev]);
-      } else {
-        setTransactions((prev) =>
-          prev.filter(
-            (tx) => !(tx.type === "bill_payment" && tx.obligation_id === ob.id)
-          )
-        );
-      }
-
-      setObligations((prev) =>
-        prev.map((item) =>
-          item.id === ob.id
-            ? { ...item, is_paid: nextPaid, paid_at: nextPaid ? nowIso : null }
-            : item
-        )
-      );
 
       showToast(
         nextPaid
@@ -704,7 +617,6 @@ export function FinanceApp() {
       if (!db || !user) return;
       await deleteDoc(doc(db, "users", user.uid, "obligations", ob.id));
 
-      setObligations((prev) => prev.filter((item) => item.id !== ob.id));
       showToast(`"${ob.title}" dihapus.`);
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Gagal menghapus.");
@@ -740,7 +652,6 @@ export function FinanceApp() {
       if (!db || !user) return;
 
       const batch = writeBatch(db);
-      const createdList: Obligation[] = [];
 
       for (const item of items) {
         const obRef = doc(collection(db, "users", user.uid, "obligations"));
@@ -753,22 +664,10 @@ export function FinanceApp() {
           paid_at: null,
           created_at: nowIso,
         });
-        createdList.push({
-          id: obRef.id,
-          user_id: user.uid,
-          title: item.title,
-          amount: item.amount,
-          category: item.category,
-          is_paid: false,
-          is_recurring: true,
-          paid_at: null,
-          created_at: nowIso,
-        });
       }
 
       await batch.commit();
 
-      setObligations((prev) => [...createdList, ...prev]);
       showToast(`${items.length} tagihan rutin diaktifkan kembali!`);
     } catch (err) {
       showToast(
@@ -817,17 +716,6 @@ export function FinanceApp() {
 
       await batch.commit();
 
-      if (linkedObExists && tx.obligation_id) {
-        setObligations((prev) =>
-          prev.map((ob) =>
-            ob.id === tx.obligation_id
-              ? { ...ob, is_paid: false, paid_at: null }
-              : ob
-          )
-        );
-      }
-
-      setTransactions((prev) => prev.filter((item) => item.id !== tx.id));
       showToast("Catatan transaksi dihapus.");
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Gagal menghapus.");
@@ -853,7 +741,6 @@ export function FinanceApp() {
       },
       { merge: true }
     );
-    setTargetDays(days);
     showToast(`Target bertahan diatur ke ${days} hari.`);
   }
 
