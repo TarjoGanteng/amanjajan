@@ -1,6 +1,6 @@
 "use client";
 
-import { Calendar, Download, PieChart, RotateCcw } from "lucide-react";
+import { Calendar, Download, PieChart, RotateCcw, Wallet } from "lucide-react";
 import { formatRupiah } from "@/lib/format";
 import type { FinanceSummary, Obligation, Transaction } from "@/types/finance";
 
@@ -11,6 +11,7 @@ interface SummaryTabProps {
   targetDays: number;
   isDemoMode: boolean;
   onEditTargetDays: () => void;
+  onEditBalance: () => void;
   onResetDemo?: () => void;
 }
 
@@ -21,6 +22,7 @@ export function SummaryTab({
   targetDays,
   isDemoMode,
   onEditTargetDays,
+  onEditBalance,
   onResetDemo,
 }: SummaryTabProps) {
   const jajanByCategory = new Map<string, number>();
@@ -168,6 +170,20 @@ export function SummaryTab({
 
       <div className="rounded-2xl bg-white p-4 shadow-xs ring-1 ring-slate-200/80 space-y-2.5">
         <h3 className="text-sm font-bold text-slate-900">Pengaturan &amp; Backup</h3>
+
+        <button
+          type="button"
+          onClick={onEditBalance}
+          className="flex w-full items-center justify-between rounded-xl bg-slate-50 px-3.5 py-2.5 text-left text-xs font-semibold text-slate-700 hover:bg-slate-100"
+        >
+          <span className="flex items-center gap-2">
+            <Wallet className="h-4 w-4 text-emerald-600" />
+            Edit total uang (saldo)
+          </span>
+          <span className="rounded-lg bg-white px-2.5 py-1 tabular-nums text-slate-900 ring-1 ring-slate-200">
+            {formatRupiah(summary.currentBalance)}
+          </span>
+        </button>
 
         <button
           type="button"

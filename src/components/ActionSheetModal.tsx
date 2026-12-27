@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { Repeat, X } from "lucide-react";
-import { formatNumberInput, parseRupiahInput } from "@/lib/format";
+import { formatNumberInput, formatRupiah, parseRupiahInput } from "@/lib/format";
 import {
   INCOME_CATEGORIES,
   JAJAN_CATEGORIES,
@@ -14,11 +14,14 @@ export type SheetKind =
   | { type: "jajan" }
   | { type: "income" }
   | { type: "obligation"; editing?: Obligation }
-  | { type: "target_days" };
+  | { type: "target_days" }
+  | { type: "edit_balance" };
 
 interface ActionSheetModalProps {
   sheet: SheetKind | null;
   currentTargetDays: number;
+  currentBalance: number;
+  lockedFunds: number;
   onClose: () => void;
   onAddJajan: (payload: {
     amount: number;
@@ -38,6 +41,10 @@ interface ActionSheetModalProps {
     is_recurring: boolean;
   }) => Promise<void>;
   onSaveTargetDays: (days: number) => Promise<void>;
+  onSaveBalance: (payload: {
+    newBalance: number;
+    note: string;
+  }) => Promise<void>;
 }
 
 const QUICK_JAJAN_AMOUNTS = [5000, 10000, 20000, 50000, 100000];
@@ -57,16 +64,23 @@ export function ActionSheetModal(props: ActionSheetModalProps) {
 function ActionSheetForm({
   sheet,
   currentTargetDays,
+  currentBalance,
+  lockedFunds,
   onClose,
   onAddJajan,
   onAddIncome,
   onSaveObligation,
   onSaveTargetDays,
+  onSaveBalance,
 }: Omit<ActionSheetModalProps, "sheet"> & { sheet: SheetKind }) {
   const initialAmount =
     sheet.type === "obligation" && sheet.editing
       ? formatNumberInput(String(sheet.editing.amount))
-      : "";
+      : sheet.type === "edit_balance"
+        ? currentBalance > 0
+          ? formatNumberInput(String(currentBalance))
+          : "0"
+        : "";
   const initialTitle =
     sheet.type === "obligation" && sheet.editing ? sheet.editing.title : "";
   const initialCategory =
@@ -107,6 +121,25 @@ function ActionSheetForm({
         onClose();
       } catch (err) {
         setError(err instanceof Error ? err.message : "Gagal menyimpan target.");
+      } finally {
+        setSubmitting(false);
+      }
+      return;
+    }
+
+    if (sheet.type === "edit_balance") {
+      const nextBalance = parseRupiahInput(amountText);
+      setSubmitting(true);
+      try {
+        await onSaveBalance({
+          newBalance: nextBalance,
+          note: title.trim() || "Penyesuaian Saldo",
+        });
+        onClose();
+      } catch (err) {
+        setError(
+          err instanceof Error ? err.message : "Gagal memperbarui total uang."
+        );
       } finally {
         setSubmitting(false);
       }
@@ -164,7 +197,14 @@ function ActionSheetForm({
           ? sheet.editing
             ? "Edit Kebutuhan Wajib"
             : "Tambah Kebutuhan Wajib"
-          : "Atur Target Bertahan";
+          : sheet.type === "edit_balance"
+            ? "Edit Total Uang (Saldo)"
+            : "Atur Target Bertahan";
+
+  const parsedTargetBalance =
+    sheet.type === "edit_balance" ? parseRupiahInput(amountText) : 0;
+  const balanceDiff = parsedTargetBalance - currentBalance;
+  const previewSafeToSpend = parsedTargetBalance - lockedFunds;
 
   const categories =
     sheet.type === "jajan"
@@ -229,6 +269,93 @@ function ActionSheetForm({
                     {d} hari
                   </button>
                 ))}
+              </div>
+            </div>
+          ) : sheet.type === "edit_balance" ? (
+            <div className="space-y-4">
+              <div className="rounded-2xl bg-slate-50 p-3.5 text-xs text-slate-600 flex items-center justify-between">
+                <span>Total uang tercatat saat ini:</span>
+                <strong className="text-sm font-bold tabular-nums text-slate-900">
+                  {formatRupiah(currentBalance)}
+                </strong>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="block text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  Total Uang Sebenarnya (Rp)
+                </label>
+                <div className="relative">
+                  <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-base font-bold text-slate-400">
+                    Rp
+                  </span>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    autoFocus
+                    value={amountText}
+                    onChange={(e) =>
+                      setAmountText(formatNumberInput(e.target.value) || "0")
+                    }
+                    placeholder="0"
+                    className="w-full rounded-2xl border border-slate-200 bg-slate-50 py-3.5 pl-12 pr-4 text-xl font-extrabold tabular-nums text-slate-900 placeholder:text-slate-300 focus:border-emerald-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+                  />
+                </div>
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setAmountText("0")}
+                    className="rounded-xl bg-rose-50 px-2.5 py-1.5 text-xs font-semibold text-rose-600 hover:bg-rose-100"
+                  >
+                    Jadikan Rp 0
+                  </button>
+                  {QUICK_INCOME_AMOUNTS.map((val) => (
+                    <button
+                      key={val}
+                      type="button"
+                      onClick={() => addQuickAmount(val)}
+                      className="rounded-xl bg-slate-100 px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-200 active:scale-95"
+                    >
+                      +{val >= 1000000 ? `${val / 1000000}jt` : `${val / 1000}rb`}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3.5 space-y-1 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-500">Selisih penyesuaian:</span>
+                  <span
+                    className={`font-bold tabular-nums ${
+                      balanceDiff > 0
+                        ? "text-emerald-600"
+                        : balanceDiff < 0
+                          ? "text-rose-600"
+                          : "text-slate-600"
+                    }`}
+                  >
+                    {balanceDiff > 0 ? "+" : ""}
+                    {formatRupiah(balanceDiff)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-500">Sisa aman jajan nanti:</span>
+                  <span className="font-bold tabular-nums text-slate-900">
+                    {formatRupiah(previewSafeToSpend)}
+                  </span>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="block text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  Catatan (Opsional)
+                </label>
+                <input
+                  type="text"
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  placeholder="Misal: Cek saldo rekening / dompet"
+                  className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-base text-slate-900 placeholder:text-slate-400 focus:border-emerald-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+                />
               </div>
             </div>
           ) : (
@@ -374,7 +501,9 @@ function ActionSheetForm({
                     ? sheet.editing
                       ? "Simpan Perubahan"
                       : "Kunci Kebutuhan Ini"
-                    : "Simpan Target"}
+                    : sheet.type === "edit_balance"
+                      ? "Simpan Total Uang"
+                      : "Simpan Target"}
           </button>
         </form>
       </div>

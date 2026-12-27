@@ -744,6 +744,46 @@ export function FinanceApp() {
     showToast(`Target bertahan diatur ke ${days} hari.`);
   }
 
+  async function handleSaveBalance(payload: {
+    newBalance: number;
+    note: string;
+  }) {
+    const diff = payload.newBalance - summary.currentBalance;
+    if (diff === 0) {
+      showToast("Total uang sudah sesuai.");
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    if (isDemoMode) {
+      const adjTx: Transaction = {
+        id: crypto.randomUUID(),
+        user_id: "demo-user",
+        type: "adjustment",
+        amount: diff,
+        title: payload.note,
+        category: "Penyesuaian Saldo",
+        obligation_id: null,
+        created_at: nowIso,
+      };
+      syncDemo([adjTx, ...transactions], obligations);
+      showToast("Total uang berhasil diperbarui!");
+      return;
+    }
+
+    const db = getFirestoreDb();
+    if (!db || !user) return;
+    await addDoc(collection(db, "users", user.uid, "transactions"), {
+      type: "adjustment",
+      amount: diff,
+      title: payload.note,
+      category: "Penyesuaian Saldo",
+      obligation_id: null,
+      created_at: nowIso,
+    });
+    showToast("Total uang berhasil diperbarui!");
+  }
+
   async function handleSignOut() {
     if (isDemoMode) {
       setIsDemoMode(false);
@@ -873,6 +913,7 @@ export function FinanceApp() {
           targetDays={targetDays}
           unpaidCount={unpaidCount}
           onEditTargetDays={() => setSheet({ type: "target_days" })}
+          onEditBalance={() => setSheet({ type: "edit_balance" })}
         />
 
         <SmartAiInput
@@ -962,6 +1003,7 @@ export function FinanceApp() {
             targetDays={targetDays}
             isDemoMode={isDemoMode}
             onEditTargetDays={() => setSheet({ type: "target_days" })}
+            onEditBalance={() => setSheet({ type: "edit_balance" })}
             onResetDemo={handleResetDemo}
           />
         )}
@@ -1002,11 +1044,14 @@ export function FinanceApp() {
       <ActionSheetModal
         sheet={sheet}
         currentTargetDays={targetDays}
+        currentBalance={summary.currentBalance}
+        lockedFunds={summary.lockedFunds}
         onClose={() => setSheet(null)}
         onAddJajan={handleAddJajan}
         onAddIncome={handleAddIncome}
         onSaveObligation={handleSaveObligation}
         onSaveTargetDays={handleSaveTargetDays}
+        onSaveBalance={handleSaveBalance}
       />
 
       <InstallGuideModal

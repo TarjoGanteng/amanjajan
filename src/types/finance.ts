@@ -1,4 +1,4 @@
-export type TransactionType = "income" | "jajan" | "bill_payment";
+export type TransactionType = "income" | "jajan" | "bill_payment" | "adjustment";
 
 export interface Transaction {
   id: string;

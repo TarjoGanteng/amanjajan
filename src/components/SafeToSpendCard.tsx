@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangle, Calendar, Lock, ShieldCheck, Wallet } from "lucide-react";
+import { AlertTriangle, Calendar, Lock, Pencil, ShieldCheck, Wallet } from "lucide-react";
 import { formatRupiah } from "@/lib/format";
 import type { FinanceSummary } from "@/types/finance";
 
@@ -9,6 +9,7 @@ interface SafeToSpendCardProps {
   targetDays: number;
   unpaidCount: number;
   onEditTargetDays: () => void;
+  onEditBalance: () => void;
 }
 
 export function SafeToSpendCard({
@@ -16,6 +17,7 @@ export function SafeToSpendCard({
   targetDays,
   unpaidCount,
   onEditTargetDays,
+  onEditBalance,
 }: SafeToSpendCardProps) {
   const themeMap = {
     safe: {
@@ -99,15 +101,24 @@ export function SafeToSpendCard({
       </div>
 
       <div className="mt-4 grid grid-cols-3 gap-2 rounded-2xl bg-black/15 p-3">
-        <div className="min-w-0">
+        <button
+          type="button"
+          onClick={onEditBalance}
+          aria-label="Edit total uang"
+          className="min-w-0 text-left transition hover:opacity-85"
+        >
           <div className="flex items-center gap-1 text-[11px] text-white/75">
             <Wallet className="h-3 w-3 shrink-0" />
             <span className="truncate">Saldo Total</span>
+            <Pencil className="h-2.5 w-2.5 shrink-0 opacity-80" />
           </div>
           <p className="mt-0.5 truncate text-sm font-bold tabular-nums">
             {formatRupiah(summary.currentBalance)}
           </p>
-        </div>
+          <span className="block truncate text-[10px] text-white/70">
+            Ketuk untuk edit
+          </span>
+        </button>
 
         <div className="min-w-0 border-l border-white/15 pl-2.5">
           <div className="flex items-center gap-1 text-[11px] text-white/75">

@@ -5,6 +5,7 @@ import {
   ArrowDownLeft,
   ArrowUpRight,
   Receipt,
+  SlidersHorizontal,
   Trash2,
 } from "lucide-react";
 import { formatRupiah, formatShortDate } from "@/lib/format";
@@ -47,6 +48,7 @@ export function ActivityTab({
           { key: "jajan", label: "Jajan" },
           { key: "income", label: "Uang Masuk" },
           { key: "bill_payment", label: "Bayar Tagihan" },
+          { key: "adjustment", label: "Penyesuaian" },
         ].map((tab) => (
           <button
             key={tab.key}
@@ -78,6 +80,8 @@ export function ActivityTab({
           {filtered.map((tx) => {
             const isIncome = tx.type === "income";
             const isBill = tx.type === "bill_payment";
+            const isAdjustment = tx.type === "adjustment";
+            const isPositive = isIncome || (isAdjustment && tx.amount >= 0);
             const isBusy = busyId === tx.id;
 
             return (
@@ -92,13 +96,17 @@ export function ActivityTab({
                         ? "bg-emerald-100 text-emerald-700"
                         : isBill
                           ? "bg-slate-100 text-slate-700"
-                          : "bg-rose-100 text-rose-700"
+                          : isAdjustment
+                            ? "bg-amber-100 text-amber-700"
+                            : "bg-rose-100 text-rose-700"
                     }`}
                   >
                     {isIncome ? (
                       <ArrowDownLeft className="h-5 w-5" />
                     ) : isBill ? (
                       <Receipt className="h-5 w-5" />
+                    ) : isAdjustment ? (
+                      <SlidersHorizontal className="h-5 w-5" />
                     ) : (
                       <ArrowUpRight className="h-5 w-5" />
                     )}
@@ -116,15 +124,20 @@ export function ActivityTab({
                 <div className="flex items-center gap-1.5 shrink-0">
                   <span
                     className={`text-sm font-bold tabular-nums ${
-                      isIncome
+                      isPositive
                         ? "text-emerald-600"
                         : isBill
                           ? "text-slate-700"
-                          : "text-rose-600"
+                          : isAdjustment
+                            ? "text-amber-700"
+                            : "text-rose-600"
                     }`}
                   >
-                    {isIncome ? "+" : "-"}
-                    {formatRupiah(tx.amount)}
+                    {isAdjustment
+                      ? tx.amount >= 0
+                        ? `+${formatRupiah(tx.amount)}`
+                        : formatRupiah(tx.amount)
+                      : `${isIncome ? "+" : "-"}${formatRupiah(tx.amount)}`}
                   </span>
                   <button
                     type="button"

@@ -84,6 +84,7 @@ export function computeFinanceSummary(
   let totalIncome = 0;
   let totalJajan = 0;
   let totalPaidBills = 0;
+  let totalAdjustment = 0;
   let todayJajan = 0;
 
   for (const tx of transactions) {
@@ -96,6 +97,8 @@ export function computeFinanceSummary(
       }
     } else if (tx.type === "bill_payment") {
       totalPaidBills += tx.amount;
+    } else if (tx.type === "adjustment") {
+      totalAdjustment += tx.amount;
     }
   }
 
@@ -103,7 +106,8 @@ export function computeFinanceSummary(
     .filter((item) => !item.is_paid)
     .reduce((sum, item) => sum + item.amount, 0);
 
-  const currentBalance = totalIncome - totalJajan - totalPaidBills;
+  const currentBalance =
+    totalIncome + totalAdjustment - totalJajan - totalPaidBills;
   const safeToSpend = currentBalance - lockedFunds;
 
   const safeDays = Math.max(1, targetDays || 30);
