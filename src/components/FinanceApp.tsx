@@ -39,6 +39,8 @@ import { SafeToSpendCard } from "@/components/SafeToSpendCard";
 import { SmartAiInput } from "@/components/SmartAiInput";
 import { SummaryTab } from "@/components/SummaryTab";
 import { ChatBotModal } from "@/components/ChatBotModal";
+import { WalletModal, type WalletModalState } from "@/components/WalletModal";
+import { WalletsBar } from "@/components/WalletsBar";
 import {
   loadDemoState,
   resetDemoState,
@@ -49,10 +51,16 @@ import {
   getFirestoreDb,
   isFirebaseConfigured,
 } from "@/lib/firebase";
-import { computeFinanceSummary } from "@/lib/format";
+import { computeFinanceSummary, computeWalletBalances } from "@/lib/format";
 import type { ParsedFinanceItem } from "@/lib/gemini-parser";
 import { formatWhatsAppDisplay } from "@/lib/phone";
-import type { Obligation, Transaction } from "@/types/finance";
+import { getDefaultWallet, matchWalletByName } from "@/lib/wallets";
+import type {
+  Obligation,
+  Transaction,
+  Wallet as WalletItem,
+  WalletCategory,
+} from "@/types/finance";
 
 type ActiveTab = "obligations" | "activity" | "summary";
 
@@ -63,6 +71,7 @@ export function FinanceApp() {
 
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [obligations, setObligations] = useState<Obligation[]>([]);
+  const [wallets, setWallets] = useState<WalletItem[]>([]);
   const [targetDays, setTargetDays] = useState<number>(30);
   const [loadingData, setLoadingData] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -70,6 +79,7 @@ export function FinanceApp() {
 
   const [activeTab, setActiveTab] = useState<ActiveTab>("obligations");
   const [sheet, setSheet] = useState<SheetKind | null>(null);
+  const [walletModal, setWalletModal] = useState<WalletModalState | null>(null);
   const [installGuideOpen, setInstallGuideOpen] = useState(false);
   const [chatBotModalOpen, setChatBotModalOpen] = useState(false);
   const [linkedWaPhone, setLinkedWaPhone] = useState<string | null>(null);
@@ -144,6 +154,7 @@ export function FinanceApp() {
 
     const txCol = collection(db, "users", user.uid, "transactions");
     const obCol = collection(db, "users", user.uid, "obligations");
+    const walletCol = collection(db, "users", user.uid, "wallets");
     const prefRef = doc(db, "users", user.uid, "settings", "preferences");
 
     let txReady = false;
@@ -168,6 +179,8 @@ export function FinanceApp() {
             title: String(data.title ?? ""),
             category: String(data.category ?? "Lainnya"),
             obligation_id: data.obligation_id ?? null,
+            wallet_id: data.wallet_id ? String(data.wallet_id) : null,
+            to_wallet_id: data.to_wallet_id ? String(data.to_wallet_id) : null,
             created_at: String(data.created_at ?? new Date().toISOString()),
           };
         });
@@ -215,6 +228,32 @@ export function FinanceApp() {
       }
     );
 
+    const unsubWallets = onSnapshot(
+      query(walletCol, orderBy("created_at", "asc")),
+      (snap) => {
+        if (!active) return;
+        const loadedWallets: WalletItem[] = snap.docs
+          .map((d) => {
+            const data = d.data();
+            return {
+              id: d.id,
+              user_id: user.uid,
+              name: String(data.name ?? "Dompet"),
+              category: (data.category as WalletCategory) ?? "other",
+              is_default: Boolean(data.is_default),
+              created_at: String(data.created_at ?? new Date().toISOString()),
+            };
+          })
+          .sort((a, b) => Number(b.is_default) - Number(a.is_default));
+        setWallets(loadedWallets);
+      },
+      (err) => {
+        if (active) {
+          showToast(err.message || "Gagal memuat daftar dompet.");
+        }
+      }
+    );
+
     const unsubPref = onSnapshot(prefRef, (snap) => {
       if (!active) return;
       const prefData = snap.exists() ? snap.data() : null;
@@ -237,22 +276,30 @@ export function FinanceApp() {
       active = false;
       unsubTx();
       unsubOb();
+      unsubWallets();
       unsubPref();
     };
   }, [user, showToast]);
 
   const syncDemo = useCallback(
-    (nextTx: Transaction[], nextOb: Obligation[], nextDays = targetDays) => {
+    (
+      nextTx: Transaction[],
+      nextOb: Obligation[],
+      nextDays = targetDays,
+      nextWallets = wallets
+    ) => {
       setTransactions(nextTx);
       setObligations(nextOb);
       setTargetDays(nextDays);
+      setWallets(nextWallets);
       saveDemoState({
         transactions: nextTx,
         obligations: nextOb,
+        wallets: nextWallets,
         targetDays: nextDays,
       });
     },
-    [targetDays]
+    [targetDays, wallets]
   );
 
   const summary = useMemo(
@@ -265,6 +312,13 @@ export function FinanceApp() {
       ),
     [transactions, obligations, targetDays, referenceDate]
   );
+
+  const walletBalances = useMemo(
+    () => computeWalletBalances(wallets, transactions),
+    [wallets, transactions]
+  );
+
+  const defaultWallet = useMemo(() => getDefaultWallet(wallets), [wallets]);
 
   const unpaidCount = useMemo(
     () => obligations.filter((o) => !o.is_paid).length,
@@ -286,8 +340,10 @@ export function FinanceApp() {
     amount: number;
     title: string;
     category: string;
+    walletId: string | null;
   }) {
     const nowIso = new Date().toISOString();
+    const resolvedWalletId = payload.walletId ?? defaultWallet?.id ?? null;
     if (isDemoMode) {
       const newTx: Transaction = {
         id: crypto.randomUUID(),
@@ -297,6 +353,7 @@ export function FinanceApp() {
         title: payload.title,
         category: payload.category,
         obligation_id: null,
+        wallet_id: resolvedWalletId,
         created_at: nowIso,
       };
       syncDemo([newTx, ...transactions], obligations);
@@ -312,6 +369,7 @@ export function FinanceApp() {
       title: payload.title,
       category: payload.category,
       obligation_id: null,
+      wallet_id: resolvedWalletId,
       created_at: nowIso,
     });
     showToast("Jajan dicatat!");
@@ -339,7 +397,43 @@ export function FinanceApp() {
             paid_at: null,
             created_at: nowIso,
           });
+        } else if (item.action === "transfer") {
+          const fromW =
+            matchWalletByName(wallets, item.walletHint) ?? defaultWallet;
+          const toW = matchWalletByName(wallets, item.toWalletHint);
+          if (!fromW || !toW || fromW.id === toW.id) {
+            throw new Error(
+              `Dompet tujuan "${item.toWalletHint || "?"}" belum cocok dengan daftar Dompet Saya.`
+            );
+          }
+            addedTx.push({
+              id: crypto.randomUUID(),
+              user_id: "demo-user",
+              type: "transfer",
+              amount: item.amount,
+              title: `Top-Up: ${fromW.name} → ${toW.name}`,
+              category: "Pindah Saldo",
+              obligation_id: null,
+              wallet_id: fromW.id,
+              to_wallet_id: toW.id,
+              created_at: nowIso,
+            });
+            if (item.adminFee && item.adminFee > 0) {
+              addedTx.push({
+                id: crypto.randomUUID(),
+                user_id: "demo-user",
+                type: "jajan",
+                amount: item.adminFee,
+                title: `Biaya Admin ${fromW.name} → ${toW.name}`,
+                category: "Lainnya",
+                obligation_id: null,
+                wallet_id: fromW.id,
+                created_at: nowIso,
+              });
+            }
         } else {
+          const targetW =
+            matchWalletByName(wallets, item.walletHint) ?? defaultWallet;
           addedTx.push({
             id: crypto.randomUUID(),
             user_id: "demo-user",
@@ -348,6 +442,7 @@ export function FinanceApp() {
             title: item.title,
             category: item.category,
             obligation_id: null,
+            wallet_id: targetW?.id ?? null,
             created_at: nowIso,
           });
         }
@@ -387,7 +482,69 @@ export function FinanceApp() {
           paid_at: null,
           created_at: nowIso,
         });
+      } else if (item.action === "transfer") {
+        const fromW =
+          matchWalletByName(wallets, item.walletHint) ?? defaultWallet;
+        const toW = matchWalletByName(wallets, item.toWalletHint);
+        if (!fromW || !toW || fromW.id === toW.id) {
+          throw new Error(
+            `Dompet tujuan "${item.toWalletHint || "?"}" belum cocok dengan daftar Dompet Saya.`
+          );
+        }
+        {
+          const txRef = doc(collection(db, "users", user.uid, "transactions"));
+          const transferTitle = `Top-Up: ${fromW.name} → ${toW.name}`;
+          batch.set(txRef, {
+            type: "transfer",
+            amount: item.amount,
+            title: transferTitle,
+            category: "Pindah Saldo",
+            obligation_id: null,
+            wallet_id: fromW.id,
+            to_wallet_id: toW.id,
+            created_at: nowIso,
+          });
+          addedTx.push({
+            id: txRef.id,
+            user_id: user.uid,
+            type: "transfer",
+            amount: item.amount,
+            title: transferTitle,
+            category: "Pindah Saldo",
+            obligation_id: null,
+            wallet_id: fromW.id,
+            to_wallet_id: toW.id,
+            created_at: nowIso,
+          });
+          if (item.adminFee && item.adminFee > 0) {
+            const feeRef = doc(
+              collection(db, "users", user.uid, "transactions")
+            );
+            batch.set(feeRef, {
+              type: "jajan",
+              amount: item.adminFee,
+              title: `Biaya Admin ${fromW.name} → ${toW.name}`,
+              category: "Lainnya",
+              obligation_id: null,
+              wallet_id: fromW.id,
+              created_at: nowIso,
+            });
+            addedTx.push({
+              id: feeRef.id,
+              user_id: user.uid,
+              type: "jajan",
+              amount: item.adminFee,
+              title: `Biaya Admin ${fromW.name} → ${toW.name}`,
+              category: "Lainnya",
+              obligation_id: null,
+              wallet_id: fromW.id,
+              created_at: nowIso,
+            });
+          }
+        }
       } else {
+        const targetW =
+          matchWalletByName(wallets, item.walletHint) ?? defaultWallet;
         const txRef = doc(collection(db, "users", user.uid, "transactions"));
         batch.set(txRef, {
           type: item.action,
@@ -395,6 +552,7 @@ export function FinanceApp() {
           title: item.title,
           category: item.category,
           obligation_id: null,
+          wallet_id: targetW?.id ?? null,
           created_at: nowIso,
         });
         addedTx.push({
@@ -405,6 +563,7 @@ export function FinanceApp() {
           title: item.title,
           category: item.category,
           obligation_id: null,
+          wallet_id: targetW?.id ?? null,
           created_at: nowIso,
         });
       }
@@ -420,8 +579,10 @@ export function FinanceApp() {
     amount: number;
     title: string;
     category: string;
+    walletId: string | null;
   }) {
     const nowIso = new Date().toISOString();
+    const resolvedWalletId = payload.walletId ?? defaultWallet?.id ?? null;
     if (isDemoMode) {
       const newTx: Transaction = {
         id: crypto.randomUUID(),
@@ -431,6 +592,7 @@ export function FinanceApp() {
         title: payload.title,
         category: payload.category,
         obligation_id: null,
+        wallet_id: resolvedWalletId,
         created_at: nowIso,
       };
       syncDemo([newTx, ...transactions], obligations);
@@ -446,6 +608,7 @@ export function FinanceApp() {
       title: payload.title,
       category: payload.category,
       obligation_id: null,
+      wallet_id: resolvedWalletId,
       created_at: nowIso,
     });
     showToast("Uang masuk ditambahkan!");
@@ -540,6 +703,7 @@ export function FinanceApp() {
             title: `Bayar: ${ob.title}`,
             category: ob.category,
             obligation_id: ob.id,
+            wallet_id: defaultWallet?.id ?? null,
             created_at: nowIso,
           };
           nextTx = [billTx, ...transactions];
@@ -576,6 +740,7 @@ export function FinanceApp() {
           title: `Bayar: ${ob.title}`,
           category: ob.category,
           obligation_id: ob.id,
+          wallet_id: defaultWallet?.id ?? null,
           created_at: nowIso,
         });
       } else {
@@ -747,10 +912,16 @@ export function FinanceApp() {
   async function handleSaveBalance(payload: {
     newBalance: number;
     note: string;
+    walletId: string | null;
   }) {
-    const diff = payload.newBalance - summary.currentBalance;
+    const targetWalletId = payload.walletId ?? defaultWallet?.id ?? null;
+    const baseBalance =
+      wallets.length > 0 && targetWalletId
+        ? (walletBalances.get(targetWalletId) ?? 0)
+        : summary.currentBalance;
+    const diff = payload.newBalance - baseBalance;
     if (diff === 0) {
-      showToast("Total uang sudah sesuai.");
+      showToast("Saldo sudah sesuai.");
       return;
     }
 
@@ -764,10 +935,11 @@ export function FinanceApp() {
         title: payload.note,
         category: "Penyesuaian Saldo",
         obligation_id: null,
+        wallet_id: targetWalletId,
         created_at: nowIso,
       };
       syncDemo([adjTx, ...transactions], obligations);
-      showToast("Total uang berhasil diperbarui!");
+      showToast("Saldo berhasil diperbarui!");
       return;
     }
 
@@ -779,9 +951,235 @@ export function FinanceApp() {
       title: payload.note,
       category: "Penyesuaian Saldo",
       obligation_id: null,
+      wallet_id: targetWalletId,
       created_at: nowIso,
     });
-    showToast("Total uang berhasil diperbarui!");
+    showToast("Saldo berhasil diperbarui!");
+  }
+
+  async function handleCreateWallet(payload: {
+    name: string;
+    category: WalletCategory;
+    initialBalance: number;
+    isDefault: boolean;
+  }) {
+    const nowIso = new Date().toISOString();
+    const isFirstWallet = wallets.length === 0;
+    const balanceDiff = isFirstWallet
+      ? payload.initialBalance - summary.currentBalance
+      : payload.initialBalance;
+
+    if (isDemoMode) {
+      const newWallet: WalletItem = {
+        id: crypto.randomUUID(),
+        user_id: "demo-user",
+        name: payload.name,
+        category: payload.category,
+        is_default: isFirstWallet || payload.isDefault,
+        created_at: nowIso,
+      };
+      const updatedWallets = (
+        payload.isDefault
+          ? wallets.map((w) => ({ ...w, is_default: false }))
+          : wallets
+      ).concat(newWallet);
+
+      let nextTx = transactions;
+      if (balanceDiff !== 0) {
+        const adjTx: Transaction = {
+          id: crypto.randomUUID(),
+          user_id: "demo-user",
+          type: "adjustment",
+          amount: balanceDiff,
+          title: `Saldo Awal ${payload.name}`,
+          category: "Penyesuaian Saldo",
+          obligation_id: null,
+          wallet_id: newWallet.id,
+          created_at: nowIso,
+        };
+        nextTx = [adjTx, ...transactions];
+      }
+
+      syncDemo(nextTx, obligations, targetDays, updatedWallets);
+      showToast(`Dompet "${payload.name}" ditambahkan!`);
+      return;
+    }
+
+    const db = getFirestoreDb();
+    if (!db || !user) return;
+
+    const batch = writeBatch(db);
+    if (payload.isDefault) {
+      for (const w of wallets) {
+        if (w.is_default) {
+          batch.update(doc(db, "users", user.uid, "wallets", w.id), {
+            is_default: false,
+          });
+        }
+      }
+    }
+
+    const newWalletRef = doc(collection(db, "users", user.uid, "wallets"));
+    batch.set(newWalletRef, {
+      name: payload.name,
+      category: payload.category,
+      is_default: isFirstWallet || payload.isDefault,
+      created_at: nowIso,
+    });
+
+    if (balanceDiff !== 0) {
+      const txRef = doc(collection(db, "users", user.uid, "transactions"));
+      batch.set(txRef, {
+        type: "adjustment",
+        amount: balanceDiff,
+        title: `Saldo Awal ${payload.name}`,
+        category: "Penyesuaian Saldo",
+        obligation_id: null,
+        wallet_id: newWalletRef.id,
+        created_at: nowIso,
+      });
+    }
+
+    await batch.commit();
+    showToast(`Dompet "${payload.name}" ditambahkan!`);
+  }
+
+  async function handleSetDefaultWallet(walletId: string) {
+    if (isDemoMode) {
+      const nextWallets = wallets.map((w) => ({
+        ...w,
+        is_default: w.id === walletId,
+      }));
+      syncDemo(transactions, obligations, targetDays, nextWallets);
+      showToast("Dompet utama diperbarui!");
+      return;
+    }
+
+    const db = getFirestoreDb();
+    if (!db || !user) return;
+
+    const batch = writeBatch(db);
+    for (const w of wallets) {
+      if (w.is_default && w.id !== walletId) {
+        batch.update(doc(db, "users", user.uid, "wallets", w.id), {
+          is_default: false,
+        });
+      }
+    }
+    batch.update(doc(db, "users", user.uid, "wallets", walletId), {
+      is_default: true,
+    });
+    await batch.commit();
+    showToast("Dompet utama diperbarui!");
+  }
+
+  async function handleDeleteWallet(wallet: WalletItem) {
+    const remaining = wallets.filter((w) => w.id !== wallet.id);
+    const needNewDefault = wallet.is_default && remaining.length > 0;
+
+    if (isDemoMode) {
+      const nextWallets = remaining.map((w, idx) => ({
+        ...w,
+        is_default: needNewDefault ? idx === 0 : w.is_default,
+      }));
+      syncDemo(transactions, obligations, targetDays, nextWallets);
+      showToast(`Dompet "${wallet.name}" dihapus.`);
+      return;
+    }
+
+    const db = getFirestoreDb();
+    if (!db || !user) return;
+
+    const batch = writeBatch(db);
+    batch.delete(doc(db, "users", user.uid, "wallets", wallet.id));
+    if (needNewDefault) {
+      batch.update(doc(db, "users", user.uid, "wallets", remaining[0].id), {
+        is_default: true,
+      });
+    }
+    await batch.commit();
+    showToast(`Dompet "${wallet.name}" dihapus.`);
+  }
+
+  async function handleTransferWallet(payload: {
+    fromWalletId: string;
+    toWalletId: string;
+    amount: number;
+    adminFee: number;
+    note: string;
+  }) {
+    const fromW = wallets.find((w) => w.id === payload.fromWalletId);
+    const toW = wallets.find((w) => w.id === payload.toWalletId);
+    if (!fromW || !toW) return;
+
+    const nowIso = new Date().toISOString();
+    const transferTitle =
+      payload.note || `Top-Up: ${fromW.name} → ${toW.name}`;
+
+    if (isDemoMode) {
+      const added: Transaction[] = [
+        {
+          id: crypto.randomUUID(),
+          user_id: "demo-user",
+          type: "transfer",
+          amount: payload.amount,
+          title: transferTitle,
+          category: "Pindah Saldo",
+          obligation_id: null,
+          wallet_id: fromW.id,
+          to_wallet_id: toW.id,
+          created_at: nowIso,
+        },
+      ];
+      if (payload.adminFee > 0) {
+        added.push({
+          id: crypto.randomUUID(),
+          user_id: "demo-user",
+          type: "jajan",
+          amount: payload.adminFee,
+          title: `Biaya Admin ${fromW.name} → ${toW.name}`,
+          category: "Lainnya",
+          obligation_id: null,
+          wallet_id: fromW.id,
+          created_at: nowIso,
+        });
+      }
+      syncDemo([...added, ...transactions], obligations);
+      showToast(`Saldo dipindahkan ke ${toW.name}!`);
+      return;
+    }
+
+    const db = getFirestoreDb();
+    if (!db || !user) return;
+
+    const batch = writeBatch(db);
+    const transferRef = doc(collection(db, "users", user.uid, "transactions"));
+    batch.set(transferRef, {
+      type: "transfer",
+      amount: payload.amount,
+      title: transferTitle,
+      category: "Pindah Saldo",
+      obligation_id: null,
+      wallet_id: fromW.id,
+      to_wallet_id: toW.id,
+      created_at: nowIso,
+    });
+
+    if (payload.adminFee > 0) {
+      const feeRef = doc(collection(db, "users", user.uid, "transactions"));
+      batch.set(feeRef, {
+        type: "jajan",
+        amount: payload.adminFee,
+        title: `Biaya Admin ${fromW.name} → ${toW.name}`,
+        category: "Lainnya",
+        obligation_id: null,
+        wallet_id: fromW.id,
+        created_at: nowIso,
+      });
+    }
+
+    await batch.commit();
+    showToast(`Saldo dipindahkan ke ${toW.name}!`);
   }
 
   async function handleSignOut() {
@@ -794,6 +1192,7 @@ export function FinanceApp() {
       await signOut(auth);
       setTransactions([]);
       setObligations([]);
+      setWallets([]);
     }
   }
 
@@ -801,6 +1200,7 @@ export function FinanceApp() {
     const emptyState = resetDemoState(true);
     setTransactions(emptyState.transactions);
     setObligations(emptyState.obligations);
+    setWallets(emptyState.wallets);
     setTargetDays(emptyState.targetDays);
     showToast("Data demo dikosongkan. Siap diisi dari Rp 0!");
   }
@@ -820,6 +1220,7 @@ export function FinanceApp() {
     const demo = loadDemoState();
     setTransactions(demo.transactions);
     setObligations(demo.obligations);
+    setWallets(demo.wallets);
     setTargetDays(demo.targetDays);
     setIsDemoMode(true);
   }
@@ -916,9 +1317,18 @@ export function FinanceApp() {
           onEditBalance={() => setSheet({ type: "edit_balance" })}
         />
 
+        <WalletsBar
+          wallets={wallets}
+          walletBalances={walletBalances}
+          onAddWallet={() => setWalletModal({ mode: "add" })}
+          onSelectWallet={(w) => setWalletModal({ mode: "manage", wallet: w })}
+          onOpenTransfer={() => setWalletModal({ mode: "transfer" })}
+        />
+
         <SmartAiInput
           transactions={transactions}
           obligations={obligations}
+          wallets={wallets}
           targetDays={targetDays}
           referenceDate={referenceDate}
           onExecuteItems={handleExecuteAiItems}
@@ -992,6 +1402,7 @@ export function FinanceApp() {
         ) : activeTab === "activity" ? (
           <ActivityTab
             transactions={transactions}
+            wallets={wallets}
             busyId={busyId}
             onDeleteTransaction={handleDeleteTransaction}
           />
@@ -1046,12 +1457,33 @@ export function FinanceApp() {
         currentTargetDays={targetDays}
         currentBalance={summary.currentBalance}
         lockedFunds={summary.lockedFunds}
+        wallets={wallets}
+        walletBalances={walletBalances}
+        defaultWalletId={defaultWallet?.id ?? null}
         onClose={() => setSheet(null)}
         onAddJajan={handleAddJajan}
         onAddIncome={handleAddIncome}
         onSaveObligation={handleSaveObligation}
         onSaveTargetDays={handleSaveTargetDays}
         onSaveBalance={handleSaveBalance}
+      />
+
+      <WalletModal
+        modal={walletModal}
+        wallets={wallets}
+        walletBalances={walletBalances}
+        currentTotalBalance={summary.currentBalance}
+        onClose={() => setWalletModal(null)}
+        onCreateWallet={handleCreateWallet}
+        onSetDefaultWallet={handleSetDefaultWallet}
+        onDeleteWallet={handleDeleteWallet}
+        onEditWalletBalance={(walletId) =>
+          setSheet({ type: "edit_balance", walletId })
+        }
+        onTransferWallet={handleTransferWallet}
+        onSwitchToTransfer={(fromWalletId) =>
+          setWalletModal({ mode: "transfer", initialFromId: fromWalletId })
+        }
       />
 
       <InstallGuideModal

@@ -104,7 +104,8 @@ export async function POST(request: Request) {
       const secret = process.env.TELEGRAM_WEBHOOK_SECRET?.trim() || undefined;
       try {
         const currentWh = await getTelegramWebhookInfo();
-        if (currentWh.url !== publicWebhookUrl) {
+        const hasCallback = currentWh.allowed_updates?.includes("callback_query");
+        if (currentWh.url !== publicWebhookUrl || !hasCallback) {
           await setTelegramWebhook(publicWebhookUrl, secret);
         }
         webhookSynced = true;

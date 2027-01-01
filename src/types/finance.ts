@@ -1,4 +1,20 @@
-export type TransactionType = "income" | "jajan" | "bill_payment" | "adjustment";
+export type TransactionType =
+  | "income"
+  | "jajan"
+  | "bill_payment"
+  | "adjustment"
+  | "transfer";
+
+export type WalletCategory = "bank" | "ewallet" | "cash" | "other";
+
+export interface Wallet {
+  id: string;
+  user_id: string;
+  name: string;
+  category: WalletCategory;
+  is_default: boolean;
+  created_at: string;
+}
 
 export interface Transaction {
   id: string;
@@ -8,6 +24,8 @@ export interface Transaction {
   title: string;
   category: string;
   obligation_id: string | null;
+  wallet_id?: string | null;
+  to_wallet_id?: string | null;
   created_at: string;
 }
 

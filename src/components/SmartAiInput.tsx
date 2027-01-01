@@ -4,11 +4,12 @@ import { useState, type FormEvent } from "react";
 import { Loader2, SendHorizontal, Sparkles, X } from "lucide-react";
 import { computeFinanceSummary, formatRupiah } from "@/lib/format";
 import type { ParsedFinanceItem, ParsedFinanceResponse } from "@/lib/gemini-parser";
-import type { Obligation, Transaction } from "@/types/finance";
+import type { Obligation, Transaction, Wallet } from "@/types/finance";
 
 interface SmartAiInputProps {
   transactions: Transaction[];
   obligations: Obligation[];
+  wallets: Wallet[];
   targetDays: number;
   referenceDate: Date | null;
   onExecuteItems: (items: ParsedFinanceItem[]) => Promise<{
@@ -27,11 +28,12 @@ interface AiReplyCard {
   message?: string;
 }
 
-const EXAMPLE_PROMPTS = ["makan 20 ribu", "kopi 18rb", "cek sisa"];
+const EXAMPLE_PROMPTS = ["beli makan 20 rb", "dapet duit 2 jt", "cek sisa"];
 
 export function SmartAiInput({
   transactions,
   obligations,
+  wallets,
   targetDays,
   referenceDate,
   onExecuteItems,
@@ -49,7 +51,10 @@ export function SmartAiInput({
       const res = await fetch("/api/ai/parse", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: clean }),
+        body: JSON.stringify({
+          text: clean,
+          walletNames: wallets.map((w) => w.name),
+        }),
       });
 
       const data = (await res.json()) as {
@@ -106,13 +111,19 @@ export function SmartAiInput({
       );
 
       const lines = parsed.items.map((item) => {
+        if (item.action === "transfer") {
+          const fromLabel = item.walletHint || "Dompet Utama";
+          const toLabel = item.toWalletHint || "Dompet Tujuan";
+          return `Pindah: ${fromLabel} → ${toLabel} (${formatRupiah(item.amount)})`;
+        }
+        const walletTag = item.walletHint ? ` [${item.walletHint}]` : "";
         if (item.action === "income") {
-          return `Masuk: ${item.title} (+${formatRupiah(item.amount)})`;
+          return `Masuk: ${item.title} (+${formatRupiah(item.amount)})${walletTag}`;
         }
         if (item.action === "obligation") {
           return `Dikunci: ${item.title} (${formatRupiah(item.amount)})`;
         }
-        return `Jajan: ${item.title} (-${formatRupiah(item.amount)})`;
+        return `Jajan: ${item.title} (-${formatRupiah(item.amount)})${walletTag}`;
       });
 
       setReply({
@@ -172,7 +183,7 @@ export function SmartAiInput({
           value={text}
           onChange={(e) => setText(e.target.value)}
           disabled={loading}
-          placeholder='Ketik bebas, misal "makan 20 ribu"...'
+          placeholder='Misal "beli makan 20 rb pakai dana" atau "dapet duit 2 jt"...'
           className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20 disabled:opacity-60"
         />
         <button

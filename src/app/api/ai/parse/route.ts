@@ -5,12 +5,13 @@ export async function POST(request: Request) {
   try {
     const body = (await request.json().catch(() => null)) as {
       text?: unknown;
+      walletNames?: unknown;
     } | null;
 
     const text = typeof body?.text === "string" ? body.text.trim() : "";
     if (!text) {
       return NextResponse.json(
-        { error: 'Teks tidak boleh kosong. Contoh: "makan 20 ribu".' },
+        { error: 'Teks tidak boleh kosong. Contoh: "beli makan 20 rb".' },
         { status: 400 }
       );
     }
@@ -22,7 +23,13 @@ export async function POST(request: Request) {
       );
     }
 
-    const parsed = await parseNaturalFinanceMessage(text);
+    const walletNames = Array.isArray(body?.walletNames)
+      ? body.walletNames
+          .filter((w): w is string => typeof w === "string" && w.trim().length > 0)
+          .slice(0, 20)
+      : [];
+
+    const parsed = await parseNaturalFinanceMessage(text, walletNames);
     return NextResponse.json({ parsed });
   } catch (err) {
     const message =

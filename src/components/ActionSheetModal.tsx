@@ -8,6 +8,7 @@ import {
   JAJAN_CATEGORIES,
   OBLIGATION_CATEGORIES,
   type Obligation,
+  type Wallet,
 } from "@/types/finance";
 
 export type SheetKind =
@@ -15,23 +16,28 @@ export type SheetKind =
   | { type: "income" }
   | { type: "obligation"; editing?: Obligation }
   | { type: "target_days" }
-  | { type: "edit_balance" };
+  | { type: "edit_balance"; walletId?: string };
 
 interface ActionSheetModalProps {
   sheet: SheetKind | null;
   currentTargetDays: number;
   currentBalance: number;
   lockedFunds: number;
+  wallets: Wallet[];
+  walletBalances: Map<string, number>;
+  defaultWalletId: string | null;
   onClose: () => void;
   onAddJajan: (payload: {
     amount: number;
     title: string;
     category: string;
+    walletId: string | null;
   }) => Promise<void>;
   onAddIncome: (payload: {
     amount: number;
     title: string;
     category: string;
+    walletId: string | null;
   }) => Promise<void>;
   onSaveObligation: (payload: {
     id?: string;
@@ -44,6 +50,7 @@ interface ActionSheetModalProps {
   onSaveBalance: (payload: {
     newBalance: number;
     note: string;
+    walletId: string | null;
   }) => Promise<void>;
 }
 
@@ -56,7 +63,9 @@ export function ActionSheetModal(props: ActionSheetModalProps) {
   const sheetKey =
     props.sheet.type === "obligation"
       ? `obligation-${props.sheet.editing?.id ?? "new"}`
-      : props.sheet.type;
+      : props.sheet.type === "edit_balance"
+        ? `edit_balance-${props.sheet.walletId ?? "all"}`
+        : props.sheet.type;
 
   return <ActionSheetForm key={sheetKey} {...props} sheet={props.sheet} />;
 }
@@ -66,6 +75,9 @@ function ActionSheetForm({
   currentTargetDays,
   currentBalance,
   lockedFunds,
+  wallets,
+  walletBalances,
+  defaultWalletId,
   onClose,
   onAddJajan,
   onAddIncome,
@@ -73,12 +85,22 @@ function ActionSheetForm({
   onSaveTargetDays,
   onSaveBalance,
 }: Omit<ActionSheetModalProps, "sheet"> & { sheet: SheetKind }) {
+  const initialWalletId =
+    sheet.type === "edit_balance"
+      ? sheet.walletId ?? defaultWalletId
+      : defaultWalletId;
+
+  const initialEditBaseBalance =
+    wallets.length > 0 && initialWalletId
+      ? (walletBalances.get(initialWalletId) ?? 0)
+      : currentBalance;
+
   const initialAmount =
     sheet.type === "obligation" && sheet.editing
       ? formatNumberInput(String(sheet.editing.amount))
       : sheet.type === "edit_balance"
-        ? currentBalance > 0
-          ? formatNumberInput(String(currentBalance))
+        ? initialEditBaseBalance > 0
+          ? formatNumberInput(String(initialEditBaseBalance))
           : "0"
         : "";
   const initialTitle =
@@ -97,6 +119,9 @@ function ActionSheetForm({
   const [amountText, setAmountText] = useState(initialAmount);
   const [title, setTitle] = useState(initialTitle);
   const [category, setCategory] = useState<string>(initialCategory);
+  const [selectedWalletId, setSelectedWalletId] = useState<string | null>(
+    initialWalletId
+  );
   const [isRecurring, setIsRecurring] = useState(initialRecurring);
   const [daysInput, setDaysInput] = useState(String(currentTargetDays));
   const [submitting, setSubmitting] = useState(false);
@@ -129,11 +154,17 @@ function ActionSheetForm({
 
     if (sheet.type === "edit_balance") {
       const nextBalance = parseRupiahInput(amountText);
+      const selectedWallet = wallets.find((w) => w.id === selectedWalletId);
       setSubmitting(true);
       try {
         await onSaveBalance({
           newBalance: nextBalance,
-          note: title.trim() || "Penyesuaian Saldo",
+          note:
+            title.trim() ||
+            (selectedWallet
+              ? `Penyesuaian Saldo ${selectedWallet.name}`
+              : "Penyesuaian Saldo"),
+          walletId: wallets.length > 0 ? selectedWalletId : null,
         });
         onClose();
       } catch (err) {
@@ -168,9 +199,19 @@ function ActionSheetForm({
     setSubmitting(true);
     try {
       if (sheet.type === "jajan") {
-        await onAddJajan({ amount, title: cleanTitle, category });
+        await onAddJajan({
+          amount,
+          title: cleanTitle,
+          category,
+          walletId: wallets.length > 0 ? selectedWalletId : null,
+        });
       } else if (sheet.type === "income") {
-        await onAddIncome({ amount, title: cleanTitle, category });
+        await onAddIncome({
+          amount,
+          title: cleanTitle,
+          category,
+          walletId: wallets.length > 0 ? selectedWalletId : null,
+        });
       } else if (sheet.type === "obligation") {
         await onSaveObligation({
           id: sheet.editing?.id,
@@ -188,6 +229,11 @@ function ActionSheetForm({
     }
   }
 
+  const activeEditWallet =
+    wallets.length > 0 && selectedWalletId
+      ? wallets.find((w) => w.id === selectedWalletId) ?? null
+      : null;
+
   const headerTitle =
     sheet.type === "jajan"
       ? "Catat Pengeluaran Jajan"
@@ -198,13 +244,18 @@ function ActionSheetForm({
             ? "Edit Kebutuhan Wajib"
             : "Tambah Kebutuhan Wajib"
           : sheet.type === "edit_balance"
-            ? "Edit Total Uang (Saldo)"
+            ? activeEditWallet
+              ? `Edit Saldo ${activeEditWallet.name}`
+              : "Edit Total Uang (Saldo)"
             : "Atur Target Bertahan";
 
+  const editBaseBalance = activeEditWallet
+    ? (walletBalances.get(activeEditWallet.id) ?? 0)
+    : currentBalance;
   const parsedTargetBalance =
     sheet.type === "edit_balance" ? parseRupiahInput(amountText) : 0;
-  const balanceDiff = parsedTargetBalance - currentBalance;
-  const previewSafeToSpend = parsedTargetBalance - lockedFunds;
+  const balanceDiff = parsedTargetBalance - editBaseBalance;
+  const previewSafeToSpend = currentBalance + balanceDiff - lockedFunds;
 
   const categories =
     sheet.type === "jajan"
@@ -273,10 +324,46 @@ function ActionSheetForm({
             </div>
           ) : sheet.type === "edit_balance" ? (
             <div className="space-y-4">
+              {wallets.length > 0 && (
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-semibold uppercase tracking-wide text-slate-500">
+                    Pilih Dompet
+                  </label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {wallets.map((w) => {
+                      const wBal = walletBalances.get(w.id) ?? 0;
+                      return (
+                        <button
+                          key={w.id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedWalletId(w.id);
+                            setAmountText(
+                              wBal > 0 ? formatNumberInput(String(wBal)) : "0"
+                            );
+                          }}
+                          className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+                            selectedWalletId === w.id
+                              ? "bg-slate-900 text-white"
+                              : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                          }`}
+                        >
+                          {w.name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
               <div className="rounded-2xl bg-slate-50 p-3.5 text-xs text-slate-600 flex items-center justify-between">
-                <span>Total uang tercatat saat ini:</span>
+                <span>
+                  {activeEditWallet
+                    ? `Saldo ${activeEditWallet.name} saat ini:`
+                    : "Total uang tercatat saat ini:"}
+                </span>
                 <strong className="text-sm font-bold tabular-nums text-slate-900">
-                  {formatRupiah(currentBalance)}
+                  {formatRupiah(editBaseBalance)}
                 </strong>
               </div>
 
@@ -430,6 +517,33 @@ function ActionSheetForm({
                   className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-base text-slate-900 placeholder:text-slate-400 focus:border-emerald-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
                 />
               </div>
+
+              {(sheet.type === "jajan" || sheet.type === "income") &&
+                wallets.length > 0 && (
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-semibold uppercase tracking-wide text-slate-500">
+                      {sheet.type === "jajan"
+                        ? "Potong dari Dompet"
+                        : "Masuk ke Dompet"}
+                    </label>
+                    <div className="flex flex-wrap gap-1.5">
+                      {wallets.map((w) => (
+                        <button
+                          key={w.id}
+                          type="button"
+                          onClick={() => setSelectedWalletId(w.id)}
+                          className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+                            selectedWalletId === w.id
+                              ? "bg-emerald-600 text-white"
+                              : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                          }`}
+                        >
+                          {w.name} ({formatRupiah(walletBalances.get(w.id) ?? 0)})
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
 
               <div className="space-y-1.5">
                 <label className="block text-xs font-semibold uppercase tracking-wide text-slate-500">

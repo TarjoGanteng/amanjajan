@@ -3,26 +3,30 @@
 import { useState } from "react";
 import {
   ArrowDownLeft,
+  ArrowLeftRight,
   ArrowUpRight,
   Receipt,
   SlidersHorizontal,
   Trash2,
 } from "lucide-react";
 import { formatRupiah, formatShortDate } from "@/lib/format";
-import type { Transaction, TransactionType } from "@/types/finance";
+import type { Transaction, TransactionType, Wallet } from "@/types/finance";
 
 interface ActivityTabProps {
   transactions: Transaction[];
+  wallets: Wallet[];
   busyId: string | null;
   onDeleteTransaction: (tx: Transaction) => Promise<void>;
 }
 
 export function ActivityTab({
   transactions,
+  wallets,
   busyId,
   onDeleteTransaction,
 }: ActivityTabProps) {
   const [filter, setFilter] = useState<"all" | TransactionType>("all");
+  const walletNameMap = new Map(wallets.map((w) => [w.id, w.name]));
 
   const filtered =
     filter === "all"
@@ -47,6 +51,7 @@ export function ActivityTab({
           { key: "all", label: "Semua" },
           { key: "jajan", label: "Jajan" },
           { key: "income", label: "Uang Masuk" },
+          { key: "transfer", label: "Top-Up / Pindah" },
           { key: "bill_payment", label: "Bayar Tagihan" },
           { key: "adjustment", label: "Penyesuaian" },
         ].map((tab) => (
@@ -81,8 +86,14 @@ export function ActivityTab({
             const isIncome = tx.type === "income";
             const isBill = tx.type === "bill_payment";
             const isAdjustment = tx.type === "adjustment";
+            const isTransfer = tx.type === "transfer";
             const isPositive = isIncome || (isAdjustment && tx.amount >= 0);
             const isBusy = busyId === tx.id;
+            const walletLabel = isTransfer
+              ? `${walletNameMap.get(tx.wallet_id ?? "") ?? "Dompet"} → ${walletNameMap.get(tx.to_wallet_id ?? "") ?? "Dompet"}`
+              : tx.wallet_id
+                ? walletNameMap.get(tx.wallet_id) ?? null
+                : null;
 
             return (
               <div
@@ -96,15 +107,19 @@ export function ActivityTab({
                         ? "bg-emerald-100 text-emerald-700"
                         : isBill
                           ? "bg-slate-100 text-slate-700"
-                          : isAdjustment
-                            ? "bg-amber-100 text-amber-700"
-                            : "bg-rose-100 text-rose-700"
+                          : isTransfer
+                            ? "bg-sky-100 text-sky-700"
+                            : isAdjustment
+                              ? "bg-amber-100 text-amber-700"
+                              : "bg-rose-100 text-rose-700"
                     }`}
                   >
                     {isIncome ? (
                       <ArrowDownLeft className="h-5 w-5" />
                     ) : isBill ? (
                       <Receipt className="h-5 w-5" />
+                    ) : isTransfer ? (
+                      <ArrowLeftRight className="h-5 w-5" />
                     ) : isAdjustment ? (
                       <SlidersHorizontal className="h-5 w-5" />
                     ) : (
@@ -116,6 +131,7 @@ export function ActivityTab({
                       {tx.title}
                     </p>
                     <p className="truncate text-xs text-slate-500">
+                      {walletLabel ? `${walletLabel} · ` : ""}
                       {tx.category} · {formatShortDate(tx.created_at)}
                     </p>
                   </div>
@@ -128,16 +144,20 @@ export function ActivityTab({
                         ? "text-emerald-600"
                         : isBill
                           ? "text-slate-700"
-                          : isAdjustment
-                            ? "text-amber-700"
-                            : "text-rose-600"
+                          : isTransfer
+                            ? "text-sky-700"
+                            : isAdjustment
+                              ? "text-amber-700"
+                              : "text-rose-600"
                     }`}
                   >
-                    {isAdjustment
-                      ? tx.amount >= 0
-                        ? `+${formatRupiah(tx.amount)}`
-                        : formatRupiah(tx.amount)
-                      : `${isIncome ? "+" : "-"}${formatRupiah(tx.amount)}`}
+                    {isTransfer
+                      ? formatRupiah(tx.amount)
+                      : isAdjustment
+                        ? tx.amount >= 0
+                          ? `+${formatRupiah(tx.amount)}`
+                          : formatRupiah(tx.amount)
+                        : `${isIncome ? "+" : "-"}${formatRupiah(tx.amount)}`}
                   </span>
                   <button
                     type="button"

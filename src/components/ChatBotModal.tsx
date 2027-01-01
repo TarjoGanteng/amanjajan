@@ -432,16 +432,19 @@ export function ChatBotModal({
           <p className="font-bold text-slate-800">Contoh pesan di chat:</p>
           <ul className="space-y-1 list-disc list-inside">
             <li>
-              <code>makan 20 ribu</code> — catat jajan &amp; cek sisa
+              <code>beli makan 20 rb pakai dana</code> — catat jajan per dompet
             </li>
             <li>
-              <code>gajian 3,5 juta</code> — tambah pemasukan
+              <code>dapet duit 2 jt</code> — tambah pemasukan
             </li>
             <li>
-              <code>bayar kos 950rb wajib</code> — kunci kebutuhan wajib
+              <code>pindah bca 100 rb ke shopeepay</code> — top-up antar dompet
             </li>
             <li>
-              <code>cek sisa</code> — lihat ringkasan tanpa mencatat transaksi
+              <code>📸 Kirim Foto SS Saldo / Bukti Bayar</code> — rekonsiliasi otomatis (Telegram)
+            </li>
+            <li>
+              <code>cek sisa</code> — lihat ringkasan dompet &amp; jatah harian
             </li>
           </ul>
         </div>

@@ -1,4 +1,4 @@
-import type { FinanceSummary, Obligation, Transaction } from "@/types/finance";
+import type { FinanceSummary, Obligation, Transaction, Wallet } from "@/types/finance";
 
 const idrFormatter = new Intl.NumberFormat("id-ID", {
   style: "currency",
@@ -140,4 +140,45 @@ export function computeFinanceSummary(
     safeRatio,
     statusLevel,
   };
+}
+
+export function computeWalletBalances(
+  wallets: Wallet[],
+  transactions: Transaction[]
+): Map<string, number> {
+  const balances = new Map<string, number>();
+  for (const w of wallets) {
+    balances.set(w.id, 0);
+  }
+  if (wallets.length === 0) return balances;
+
+  const defaultWallet = wallets.find((w) => w.is_default) ?? wallets[0];
+
+  const resolveWalletId = (id?: string | null): string => {
+    if (id && balances.has(id)) return id;
+    return defaultWallet.id;
+  };
+
+  for (const tx of transactions) {
+    if (tx.type === "transfer") {
+      const fromId = resolveWalletId(tx.wallet_id);
+      const toId = resolveWalletId(tx.to_wallet_id);
+      if (fromId !== toId) {
+        balances.set(fromId, (balances.get(fromId) ?? 0) - tx.amount);
+        balances.set(toId, (balances.get(toId) ?? 0) + tx.amount);
+      }
+      continue;
+    }
+
+    const targetId = resolveWalletId(tx.wallet_id);
+    const current = balances.get(targetId) ?? 0;
+
+    if (tx.type === "income" || tx.type === "adjustment") {
+      balances.set(targetId, current + tx.amount);
+    } else if (tx.type === "jajan" || tx.type === "bill_payment") {
+      balances.set(targetId, current - tx.amount);
+    }
+  }
+
+  return balances;
 }

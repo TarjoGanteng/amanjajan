@@ -1,10 +1,11 @@
-import type { Obligation, Transaction } from "@/types/finance";
+import type { Obligation, Transaction, Wallet } from "@/types/finance";
 
-const STORAGE_KEY = "amanjajan_demo_state_v1";
+const STORAGE_KEY = "amanjajan_demo_state_v2";
 
 export interface DemoState {
   transactions: Transaction[];
   obligations: Obligation[];
+  wallets: Wallet[];
   targetDays: number;
 }
 
@@ -15,6 +16,32 @@ function createInitialDemoState(): DemoState {
 
   return {
     targetDays: 25,
+    wallets: [
+      {
+        id: "demo-w-bca",
+        user_id: "demo-user",
+        name: "BCA Mobile",
+        category: "bank",
+        is_default: true,
+        created_at: hoursAgo(50),
+      },
+      {
+        id: "demo-w-dana",
+        user_id: "demo-user",
+        name: "DANA",
+        category: "ewallet",
+        is_default: false,
+        created_at: hoursAgo(49),
+      },
+      {
+        id: "demo-w-spay",
+        user_id: "demo-user",
+        name: "ShopeePay",
+        category: "ewallet",
+        is_default: false,
+        created_at: hoursAgo(49),
+      },
+    ],
     transactions: [
       {
         id: "demo-tx-1",
@@ -24,7 +51,20 @@ function createInitialDemoState(): DemoState {
         title: "Pemasukan Bulanan",
         category: "Gaji / Bulanan",
         obligation_id: null,
+        wallet_id: "demo-w-bca",
         created_at: hoursAgo(48),
+      },
+      {
+        id: "demo-tx-transfer-1",
+        user_id: "demo-user",
+        type: "transfer",
+        amount: 200000,
+        title: "Top-Up: BCA Mobile → DANA",
+        category: "Pindah Saldo",
+        obligation_id: null,
+        wallet_id: "demo-w-bca",
+        to_wallet_id: "demo-w-dana",
+        created_at: hoursAgo(30),
       },
       {
         id: "demo-tx-2",
@@ -34,6 +74,7 @@ function createInitialDemoState(): DemoState {
         title: "Bayar: Paket Internet & Kuota",
         category: "Tagihan",
         obligation_id: "demo-ob-2",
+        wallet_id: "demo-w-bca",
         created_at: hoursAgo(26),
       },
       {
@@ -44,6 +85,7 @@ function createInitialDemoState(): DemoState {
         title: "Es Kopi Susu",
         category: "Kopi / Camilan",
         obligation_id: null,
+        wallet_id: "demo-w-dana",
         created_at: hoursAgo(3),
       },
     ],
@@ -107,7 +149,13 @@ export function loadDemoState(): DemoState {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(initial));
       return initial;
     }
-    return JSON.parse(raw) as DemoState;
+    const parsed = JSON.parse(raw) as Partial<DemoState>;
+    return {
+      transactions: parsed.transactions ?? [],
+      obligations: parsed.obligations ?? [],
+      wallets: parsed.wallets ?? [],
+      targetDays: parsed.targetDays ?? 30,
+    };
   } catch {
     return createInitialDemoState();
   }
@@ -124,7 +172,7 @@ export function saveDemoState(state: DemoState): void {
 
 export function resetDemoState(empty = false): DemoState {
   const next: DemoState = empty
-    ? { transactions: [], obligations: [], targetDays: 30 }
+    ? { transactions: [], obligations: [], wallets: [], targetDays: 30 }
     : createInitialDemoState();
   saveDemoState(next);
   return next;
